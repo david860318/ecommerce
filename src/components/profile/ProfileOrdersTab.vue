@@ -122,20 +122,18 @@
               </span>
             </div>
 
-            <!-- 右區：金額與按鈕 -->
+            <!-- 右區：實付總額與操作按鈕（取消訂單、完成訂單位於展開明細左側） -->
             <div class="order-head-price">
-              
-              <!-- 第一行：金額靠左、操作按鈕靠右同一行 -->
-              <div class="desktop-price-row w-100">
-                <!-- 實付總額（含空格） -->
-                <div class="d-flex align-items-baseline" style="gap: 6px;">
-                  <span class="text-muted font-monospace" style="font-size: 11.5px;">實付總額</span>
-                  <span class="font-monospace fw-bold text-dark" style="font-size: 17.5px;">
-                    NT$ {{ getOrderPaidAmount(ord).toLocaleString() }}
-                  </span>
-                </div>
+              <!-- 第一行：實付總額 -->
+              <div class="order-price-summary-row">
+                <span class="text-muted font-monospace" style="font-size: 11.5px;">實付總額</span>
+                <span class="font-monospace fw-bold text-dark" style="font-size: 17.5px;">
+                  NT$ {{ getOrderPaidAmount(ord).toLocaleString() }}
+                </span>
+              </div>
 
-                <!-- 操作按鈕靠右（僅在未展開時計，點擊 @click.stop 不觸發展開） -->
+              <!-- 第二行：「取消訂單」「完成訂單」在「展開明細」左側 -->
+              <div class="order-actions-row">
                 <div v-if="!isOrderExpanded(ord.orderId || ord.id)" class="header-quick-actions" @click.stop>
                   <button
                     v-if="['待出貨', '處理中', '已付款'].includes(ord.status)"
@@ -165,20 +163,16 @@
                     ✓ 完成訂單
                   </button>
                 </div>
-              </div>
 
-              <!-- 第二行（下一行）：展開／收合明細按鈕 -->
-              <div class="d-flex align-items-center justify-content-end w-100 mt-1" style="gap: 4px;">
-                <span class="text-primary font-monospace fw-semibold" style="font-size: 11.5px;">
-                  {{ isOrderExpanded(ord.orderId || ord.id) ? '收合明細' : '展開明細' }}
-                </span>
-                <ChevronDown
-                  style="width: 13px; height: 13px;"
-                  class="text-primary transition-icon flex-shrink-0"
-                  :class="{ 'rotate-180': isOrderExpanded(ord.orderId || ord.id) }"
-                />
+                <div class="expand-toggle-pill font-monospace">
+                  <span>{{ isOrderExpanded(ord.orderId || ord.id) ? '收合明細' : '展開明細' }}</span>
+                  <ChevronDown
+                    style="width: 13px; height: 13px;"
+                    class="transition-icon flex-shrink-0"
+                    :class="{ 'rotate-180': isOrderExpanded(ord.orderId || ord.id) }"
+                  />
+                </div>
               </div>
-
             </div>
           </div>
 
@@ -973,111 +967,134 @@ const onReviewSubmitted = () => {
 }
 
 .minimal-order-header {
-  padding: 20px 18px !important;
+  padding: 16px !important;
   cursor: pointer;
   background-color: #ffffff;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 16px 20px !important;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px !important;
 }
 
 @media (min-width: 768px) {
   .minimal-order-header {
     padding: 22px 28px !important;
-    display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 20px 24px !important;
+    gap: 16px 24px !important;
   }
 }
 
 .order-head-main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  min-width: 170px;
+  gap: 4px;
+  min-width: 0;
 }
 
 .order-head-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px !important;
-  justify-self: end;
-  justify-content: flex-end;
+  gap: 8px !important;
+  justify-content: flex-start;
 }
 
 @media (min-width: 768px) {
   .order-head-status {
-    justify-self: auto;
-    gap: 16px !important;
+    gap: 14px !important;
   }
 }
 
 .status-pill {
   display: inline-flex !important;
   align-items: center !important;
-  gap: 10px !important;
-  padding: 8px 18px !important;
+  gap: 8px !important;
+  padding: 6px 14px !important;
   border-radius: 999px !important;
-  font-size: 13px !important;
+  font-size: 12px !important;
   font-weight: 600 !important;
   letter-spacing: 0.03em !important;
   line-height: 1.2 !important;
   white-space: nowrap !important;
 }
 
+@media (min-width: 768px) {
+  .status-pill {
+    gap: 10px !important;
+    padding: 8px 18px !important;
+    font-size: 13px !important;
+  }
+}
+
 .status-dot {
-  width: 8px !important;
-  height: 8px !important;
+  width: 7px !important;
+  height: 7px !important;
   border-radius: 50% !important;
   display: inline-block !important;
   flex-shrink: 0 !important;
 }
 
 .order-qty-pill {
-  padding: 7px 14px !important;
+  padding: 6px 12px !important;
   background-color: #f6f3ee !important;
   border: 1px solid #e8e1d7 !important;
   border-radius: 999px !important;
-  font-size: 12.5px !important;
+  font-size: 12px !important;
   color: #5c554e !important;
   white-space: nowrap !important;
 }
 
 .order-head-price {
-  grid-column: 1 / -1;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  padding-top: 14px;
-  border-top: 1px dashed #eee8df;
-  gap: 6px;
+  align-items: stretch;
+  padding-top: 12px;
+  border-top: 1px dashed #e8e1d7;
+  gap: 10px;
 }
 
 @media (min-width: 768px) {
   .order-head-price {
-    grid-column: auto;
+    width: auto;
     padding-top: 0;
     border-top: none;
     margin-left: auto;
     align-items: flex-end;
+    gap: 8px;
   }
 }
 
-.desktop-price-row {
+.order-price-summary-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
+  width: 100%;
 }
 
-@media (max-width: 767px) {
-  .desktop-price-row {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 10px;
+@media (min-width: 768px) {
+  .order-price-summary-row {
+    width: auto;
+    justify-content: flex-end;
+  }
+}
+
+.order-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .order-actions-row {
+    width: auto;
   }
 }
 
@@ -1087,6 +1104,26 @@ const onReviewSubmitted = () => {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.expand-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: #f6f3ee;
+  border: 1px solid #e2dbd0;
+  color: #2d2621;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-order-header:hover .expand-toggle-pill {
+  background-color: #ede7de;
+  border-color: #c8bfb2;
 }
 
 .minimal-order-body {

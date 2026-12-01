@@ -3,7 +3,7 @@
     <div class="vip-top-grid">
       <!-- 左側：會員名稱、徽章、登出按鈕與累計消費 -->
       <div class="vip-info-col">
-        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
           <div class="d-flex align-items-center flex-wrap gap-2">
             <h1 class="vip-user-name font-serif mb-0">{{ currentUser.name || '尊榮會員' }}</h1>
 
@@ -44,22 +44,24 @@
 
         <div class="vip-meta-row font-monospace">
           <span>已結算累積消費：<strong class="text-dark">NT$ {{ (currentUser.totalSpent || 0).toLocaleString() }}</strong></span>
-          <span class="d-none d-sm-inline text-muted">•</span>
-          <span>點數回饋率：<strong class="text-primary">{{ vipTierInfo.pointsEarnRate }}%</strong></span>
         </div>
       </div>
 
-      <!-- 右側：可用紅利點數盒 -->
+      <!-- 右側：可用紅利點數盒（RWD 垂直堆疊排版，手機與桌機皆不擠壓） -->
       <div class="vip-points-box">
-        <span class="points-label font-monospace">可用紅利點數</span>
-        <div class="points-value font-monospace text-primary">
-          {{ (currentUser.points || 0).toLocaleString() }}
-          <span class="points-unit text-muted">點</span>
+        <div class="points-head-row">
+          <span class="points-label font-monospace">可用紅利點數</span>
+          <div class="points-value font-monospace text-primary">
+            {{ (currentUser.points || 0).toLocaleString() }}
+            <span class="points-unit text-muted">點</span>
+          </div>
         </div>
-        <div class="text-muted font-monospace mt-1" style="font-size: 11px;">
+
+        <div class="points-sub-row text-muted font-monospace">
           可折抵 NT$ {{ Math.floor((currentUser.points || 0) / 10).toLocaleString() }}（每 100 點折 $10）
         </div>
-        <div class="mt-2 pt-2 border-top w-100 font-monospace" style="font-size: 11px;">
+
+        <div class="points-expiry-row font-monospace">
           <span v-if="(currentUser.expiringPointsInMonth || 0) > 0" class="text-danger fw-bold">
             ⚠️ 一個月內到期：{{ Number(currentUser.expiringPointsInMonth).toLocaleString() }} 點
             <template v-if="currentUser.nearestExpiryDate">（{{ currentUser.nearestExpiryDate }}）</template>
@@ -91,8 +93,6 @@
             <strong class="text-dark">
               {{ vipUpgradeProgress.nextTier.discountRate === 1 ? '原價' : Math.round(vipUpgradeProgress.nextTier.discountRate * 100) + ' 折' }}
             </strong>
-            +
-            <strong class="text-primary">{{ vipUpgradeProgress.nextTier.pointsEarnRate }}% 回饋</strong>
           </div>
         </div>
 
@@ -121,7 +121,7 @@
             <span>您已達成全館最高尊榮等級【{{ vipTierInfo.name }}】！</span>
           </div>
           <span class="font-monospace text-primary" style="font-size: 11.5px;">
-            持續享有最高 {{ vipTierInfo.discountRate === 1 ? '原價' : Math.round(vipTierInfo.discountRate * 100) + ' 折' }} 與 {{ vipTierInfo.pointsEarnRate }}% 點數回饋
+            持續享有最高 {{ vipTierInfo.discountRate === 1 ? '原價' : Math.round(vipTierInfo.discountRate * 100) + ' 折' }} 專屬禮遇
           </span>
         </div>
         <div class="progress bg-light border" style="height: 9px; border-radius: 999px;">
@@ -220,11 +220,13 @@ const vipUpgradeProgress = computed(() => {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+    gap: 24px;
   }
 }
 
 .vip-info-col {
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .vip-user-name {
@@ -256,22 +258,54 @@ const vipUpgradeProgress = computed(() => {
 }
 
 .vip-points-box {
+  width: 100%;
   background-color: #faf8f5;
   border: 1px solid #e8e2da;
-  border-radius: 12px;
-  padding: 12px 16px;
+  border-radius: 14px;
+  padding: 14px 16px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.points-head-row {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.points-sub-row {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.points-expiry-row {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid #e8e2da;
+  width: 100%;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 @media (min-width: 992px) {
   .vip-points-box {
+    width: auto;
+    min-width: 260px;
+    max-width: 300px;
+    flex-shrink: 0;
+    align-items: flex-end;
+    text-align: right;
+    padding: 16px 20px;
+  }
+
+  .points-head-row {
     flex-direction: column;
     align-items: flex-end;
-    justify-content: center;
-    min-width: 210px;
-    padding: 14px 20px;
+    gap: 4px;
   }
 }
 
