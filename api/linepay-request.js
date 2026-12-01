@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { withTransaction, verifyAuth, getCleanLinePaySite, getStoreSettings } from './_lib/db.js'
+import { withTransaction, verifyAuth, getCleanLinePaySite, getStoreSettings, ensureProductsSeasonColumn } from './_lib/db.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -47,13 +47,14 @@ export default async function handler(req, res) {
           throw new Error('選擇超商純取貨時，請完整填寫超商門市代號與門市名稱')
         }
 
+        await ensureProductsSeasonColumn(client)
         const storeSettings = await getStoreSettings(client)
 
         let subtotal = 0
         const verifiedItems = []
         for (const item of orderDraft.items) {
           const pRes = await client.query(
-            `SELECT id, name, category, price, cost, cover_image FROM products WHERE id = $1`,
+            `SELECT id, name, category, season_type, price, cost, cover_image FROM products WHERE id = $1`,
             [Number(item.id)]
           )
           const prod = pRes.rows[0]
@@ -75,6 +76,7 @@ export default async function handler(req, res) {
             skuId: sku?.sku_id || null,
             name: prod.name,
             category: prod.category || '',
+            seasonType: prod.season_type || 'NEW',
             color: item.color,
             size: item.size,
             price: Number(prod.price),
@@ -92,7 +94,7 @@ export default async function handler(req, res) {
           ? new Set(storeSettings.pointsEligibleCategories)
           : null
         const eligibleSubtotal = verifiedItems.reduce((sum, vi) => {
-          if (!eligibleSet || eligibleSet.has(vi.category)) {
+          if (!eligibleSet || eligibleSet.has(vi.seasonType)) {
             return sum + vi.price * vi.quantity
           }
           return sum

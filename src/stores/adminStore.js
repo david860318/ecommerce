@@ -48,7 +48,7 @@ export const useAdminStore = defineStore('admin', () => {
     if (typeof ord.totalAmount === 'number' && ord.totalAmount > 0) return ord.totalAmount
     if (typeof ord.amount === 'number' && ord.amount > 0) return ord.amount
     const itemsSum = (ord.items || []).reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0)
-    const discount = Number(ord.couponDiscount || 0) + Number(ord.pointsUsed || 0)
+    const discount = Number(ord.couponDiscount || 0) + Math.floor(Number(ord.pointsUsed || 0) / 10)
     const ship = Number(ord.shippingFee || 0)
     return Math.max(0, itemsSum - discount) + ship
   }

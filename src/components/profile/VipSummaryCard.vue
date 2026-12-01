@@ -56,6 +56,18 @@
           {{ (currentUser.points || 0).toLocaleString() }}
           <span class="points-unit text-muted">點</span>
         </div>
+        <div class="text-muted font-monospace mt-1" style="font-size: 11px;">
+          可折抵 NT$ {{ Math.floor((currentUser.points || 0) / 10).toLocaleString() }}（每 100 點折 $10）
+        </div>
+        <div class="mt-2 pt-2 border-top w-100 font-monospace" style="font-size: 11px;">
+          <span v-if="(currentUser.expiringPointsInMonth || 0) > 0" class="text-danger fw-bold">
+            ⚠️ 一個月內到期：{{ Number(currentUser.expiringPointsInMonth).toLocaleString() }} 點
+            <template v-if="currentUser.nearestExpiryDate">（{{ currentUser.nearestExpiryDate }}）</template>
+          </span>
+          <span v-else class="text-muted">
+            一個月內即將到期：0 點（效期 1 年）
+          </span>
+        </div>
       </div>
     </div>
 
@@ -143,7 +155,7 @@ const vipTierInfo = computed(() => {
     name: '一般會員 (GENERAL)',
     minSpend: 0,
     discountRate: 1.0,
-    pointsEarnRate: 1,
+    pointsEarnRate: 100,
     badgeColor: 'bg-secondary-subtle text-secondary',
     description: '註冊即享基礎會員資格'
   }

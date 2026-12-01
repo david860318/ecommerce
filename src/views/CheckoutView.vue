@@ -229,14 +229,17 @@
 
             <div class="pt-2 border-top">
               <div class="d-flex justify-content-between align-items-center mb-1">
-                <label class="form-label text-dark fw-bold mb-0" style="font-size: 11.5px;">紅利點數 (可用 {{ currentUserPoints }} 點)</label>
+                <label class="form-label text-dark fw-bold mb-0" style="font-size: 11.5px;">
+                  紅利點數 (可用 {{ currentUserPoints }} 點 · 上限 {{ pointsMaxPercent }}%)
+                </label>
                 <button
                   type="button"
                   class="btn btn-link btn-sm p-0 text-decoration-none font-monospace"
                   style="font-size: 10.5px;"
+                  :disabled="maxUsablePoints === 0"
                   @click="useMaxPoints"
                 >
-                  全部折抵
+                  全部折抵 (最多 {{ maxUsablePoints }} 點)
                 </button>
               </div>
               <div class="input-group input-group-sm">
@@ -244,11 +247,24 @@
                   v-model.number="pointsToUse"
                   type="number"
                   min="0"
+                  step="10"
                   :max="maxUsablePoints"
+                  :disabled="maxUsablePoints === 0"
                   class="form-control font-monospace"
-                  placeholder="輸入折抵點數..."
+                  placeholder="輸入 10 的倍數..."
                 />
-                <span class="input-group-text font-monospace bg-white">點 ($1)</span>
+                <span class="input-group-text font-monospace bg-white">點 (100點折$10)</span>
+              </div>
+              <div v-if="pointsEligibleCategories !== null" class="text-muted mt-1" style="font-size: 10.5px;">
+                <template v-if="pointsEligibleCategories.length === 0 || pointsMaxPercent === 0">
+                  目前未開放紅利點數折抵
+                </template>
+                <template v-else-if="eligibleSubtotalForPoints === 0">
+                  購物車內無符合折抵類別（{{ eligibleCategoryLabels }}）之商品
+                </template>
+                <template v-else>
+                  適用類別：{{ eligibleCategoryLabels }}（本單可折抵上限 {{ maxUsablePoints }} 點）
+                </template>
               </div>
             </div>
           </div>
@@ -262,13 +278,19 @@
               <span>優惠券折抵</span>
               <span>- NT$ {{ couponDiscountAmount.toLocaleString() }}</span>
             </div>
-            <div v-if="pointsToUse > 0" class="d-flex justify-content-between text-success">
-              <span>紅利點數折抵</span>
-              <span>- NT$ {{ pointsToUse.toLocaleString() }}</span>
+            <div v-if="pointsDiscountAmount > 0" class="d-flex justify-content-between text-success">
+              <span>紅利點數折抵 ({{ effectivePointsUsed.toLocaleString() }} 點)</span>
+              <span>- NT$ {{ pointsDiscountAmount.toLocaleString() }}</span>
             </div>
             <div class="d-flex justify-content-between">
               <span class="text-muted">物流運費 ({{ form.shippingMethod === 'CVS' ? '7-11 純取貨' : '黑貓宅配' }})</span>
-              <span class="text-dark">NT$ {{ shippingFee }}</span>
+              <span v-if="isFreeShippingQualified" class="text-success fw-bold">
+                NT$ 0 (滿 ${{ freeShippingThreshold.toLocaleString() }} 免運)
+              </span>
+              <span v-else class="text-dark">NT$ {{ shippingFee }}</span>
+            </div>
+            <div v-if="freeShippingEnabled && !isFreeShippingQualified" class="text-end text-muted" style="font-size: 10.5px;">
+              再消費 NT$ {{ freeShippingRemaining.toLocaleString() }} 即享免運優惠
             </div>
             <div class="d-flex justify-content-between fs-6 fw-bold text-dark pt-2 border-top">
               <span>實付總金額</span>
@@ -298,6 +320,8 @@ import { reactive, ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCartStore } from '../stores/cartStore'
 import { useAuthStore } from '../stores/authStore'
+import { useMarketingStore } from '../stores/marketingStore'
+import { useProductStore } from '../stores/productStore'
 import { getAuthToken } from '../services/apiClient'
 import { showToast } from '../composables/useToast'
 
@@ -307,6 +331,8 @@ const route = useRoute()
 const router = useRouter()
 const cartStore = useCartStore()
 const authStore = useAuthStore()
+const marketingStore = useMarketingStore()
+const productStore = useProductStore()
 
 const isSubmitting = ref(false)
 const checkoutItems = computed(() => cartStore.selectedItems)
@@ -524,23 +550,82 @@ const couponDiscountAmount = computed(() => {
   return 0
 })
 
+const storeSettings = computed(() => marketingStore.storeSettings || {
+  freeShippingEnabled: true,
+  freeShippingThreshold: 1500,
+  pointsMaxDiscountPercent: 50,
+  pointsEligibleCategories: null
+})
+
+const freeShippingEnabled = computed(() => storeSettings.value.freeShippingEnabled !== false)
+const freeShippingThreshold = computed(() => Math.max(0, Number(storeSettings.value.freeShippingThreshold ?? 1500)))
+const isFreeShippingQualified = computed(() => freeShippingEnabled.value && cartStore.totalPrice >= freeShippingThreshold.value)
+const freeShippingRemaining = computed(() => Math.max(0, freeShippingThreshold.value - cartStore.totalPrice))
+
+const pointsMaxPercent = computed(() => Math.min(100, Math.max(0, Number(storeSettings.value.pointsMaxDiscountPercent ?? 50))))
+const pointsEligibleCategories = computed(() =>
+  Array.isArray(storeSettings.value.pointsEligibleCategories) ? storeSettings.value.pointsEligibleCategories : null
+)
+
+const SEASON_CATEGORY_LABELS = {
+  NEW: '新品',
+  OFF_SEASON: '過季商品'
+}
+
+const eligibleCategoryLabels = computed(() => {
+  if (!pointsEligibleCategories.value) return '全類別'
+  return pointsEligibleCategories.value.map(v => SEASON_CATEGORY_LABELS[v] || v).join('、')
+})
+
+const getItemSeasonType = (item) => {
+  const prod = (productStore.products || []).find(p => Number(p.id) === Number(item.id))
+  return prod?.seasonType || item.seasonType || 'NEW'
+}
+
+const eligibleSubtotalForPoints = computed(() => {
+  const cats = pointsEligibleCategories.value
+  if (!cats) return cartStore.totalPrice
+  const set = new Set(cats)
+  return checkoutItems.value.reduce((sum, item) => {
+    if (set.has(getItemSeasonType(item))) {
+      return sum + cartStore.getLiveUnitPrice(item) * (Number(item.quantity) || 0)
+    }
+    return sum
+  }, 0)
+})
+
 const maxUsablePoints = computed(() => {
   const subtotalAfterCoupon = Math.max(0, cartStore.totalPrice - couponDiscountAmount.value)
-  const halfAmount = Math.floor(subtotalAfterCoupon * 0.5)
-  return Math.min(currentUserPoints.value, halfAmount)
+  const categoryCapTwd = Math.floor(eligibleSubtotalForPoints.value * (pointsMaxPercent.value / 100))
+  const maxDiscountTwd = Math.min(subtotalAfterCoupon, categoryCapTwd)
+  return Math.min(Math.floor(currentUserPoints.value / 10) * 10, maxDiscountTwd * 10)
+})
+
+const effectivePointsUsed = computed(() =>
+  Math.min(maxUsablePoints.value, Math.max(0, Math.floor((Number(pointsToUse.value) || 0) / 10) * 10))
+)
+
+const pointsDiscountAmount = computed(() => Math.floor(effectivePointsUsed.value / 10))
+
+watch(maxUsablePoints, (maxVal) => {
+  if (Number(pointsToUse.value) > maxVal) {
+    pointsToUse.value = maxVal
+  }
 })
 
 const useMaxPoints = () => {
   pointsToUse.value = maxUsablePoints.value
 }
 
-const shippingFee = computed(() => (form.shippingMethod === 'HOME' ? 100 : 60))
+const shippingFee = computed(() => {
+  if (isFreeShippingQualified.value) return 0
+  return form.shippingMethod === 'HOME' ? 100 : 60
+})
 
 const finalTotalAmount = computed(() => {
   const subtotal = cartStore.totalPrice
   const discount = couponDiscountAmount.value
-  const pointsDeduced = Math.min(maxUsablePoints.value, Math.max(0, Number(pointsToUse.value) || 0))
-  return Math.max(0, subtotal - discount - pointsDeduced) + shippingFee.value
+  return Math.max(0, subtotal - discount - pointsDiscountAmount.value) + shippingFee.value
 })
 
 const submitOrder = async () => {
@@ -567,8 +652,8 @@ const submitOrder = async () => {
 
   isSubmitting.value = true
 
-  const cleanPointsUsed = Math.min(maxUsablePoints.value, Math.max(0, Number(pointsToUse.value) || 0))
-  const totalDiscount = couponDiscountAmount.value + cleanPointsUsed
+  const cleanPointsUsed = effectivePointsUsed.value
+  const totalDiscount = couponDiscountAmount.value + pointsDiscountAmount.value
   const orderId = 'MD-' + Date.now()
 
   const lineProducts = checkoutItems.value.map(item => ({

@@ -105,6 +105,18 @@ export async function getStoreSettings(executor = pool) {
   }
 }
 
+export async function ensureProductsSeasonColumn(executor = pool) {
+  try {
+    await executor.query(`
+      ALTER TABLE products
+      ADD COLUMN IF NOT EXISTS season_type VARCHAR(30) DEFAULT 'NEW',
+      ADD COLUMN IF NOT EXISTS original_price INTEGER DEFAULT NULL
+    `)
+  } catch (err) {
+    console.warn('[db] ensureProductsSeasonColumn skipped:', err.message)
+  }
+}
+
 export function getCleanLinePaySite() {
   const raw = (process.env.LINE_PAY_SITE || 'https://sandbox-api-pay.line.me').trim()
   const match = raw.match(/https?:\/\/[a-zA-Z0-9.-]+/)

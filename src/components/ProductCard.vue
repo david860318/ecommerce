@@ -4,12 +4,13 @@
       class="product-item h-100 cursor-pointer"
       @click="goToDetail"
     >
-      <!-- 1. 圖片容器 -->
+      <!-- 1. 圖片容器 (1:1 比例壓縮高度，細邊框，角標與愛心內縮 14px) -->
       <div
         class="img-box position-relative overflow-hidden"
         @mouseenter="isHovered = true"
         @mouseleave="isHovered = false"
       >
+        <!-- 主圖 -->
         <img
           :src="product.image"
           :alt="product.name"
@@ -18,6 +19,7 @@
           loading="lazy"
         />
 
+        <!-- 次圖 (Hover 平滑切換) -->
         <img
           v-if="hasSecondImage"
           :src="secondImage"
@@ -27,12 +29,14 @@
           loading="lazy"
         />
 
+        <!-- 商品角標 (內縮 14px，不貼齊邊框) -->
         <div v-if="product.tag || product.subcategory" class="tag-badge-wrap position-absolute">
           <span class="product-badge font-monospace">
             {{ product.tag || product.subcategory }}
           </span>
         </div>
 
+        <!-- 浮動愛心按鈕 (內縮 14px，不貼齊邊框) -->
         <button
           @click.stop="handleWishlistToggle"
           type="button"
@@ -47,33 +51,39 @@
           />
         </button>
 
+        <!-- 庫存少於 2 件預警 -->
         <div
           v-if="isLowStock"
           class="stock-warning-badge position-absolute bottom-0 start-0 w-100 text-center py-1 font-monospace"
         >
-          即將售罄 · 庫存少於 5 件
+          即將售完
         </div>
       </div>
 
       <!-- 2. 資訊區域 -->
       <div class="info-box d-flex flex-column justify-content-between flex-grow-1">
         <div>
+          <!-- 分類名稱 -->
           <div class="category-name text-uppercase font-monospace mb-1">
             {{ product.category }}<span v-if="product.subcategory"> · {{ product.subcategory }}</span>
           </div>
 
+          <!-- 商品名稱 (單行截斷) -->
           <h3 class="product-name mb-1.5" :title="product.name">
             {{ product.name }}
           </h3>
         </div>
 
-        <!-- 價格區塊：有特價時顯示特價與劃線原價；售價與原價相同時只顯示一個 -->
-        <div class="price-row d-flex align-items-baseline gap-2 pt-0.5 flex-wrap">
-          <span class="sale-price font-monospace" :class="{ 'is-on-sale': isOnSale }">
+        <!-- 價格區塊：特價商品顯示特價與原價；原價與售價相同時只顯示一個 -->
+        <div class="price-row d-flex align-items-baseline flex-wrap gap-2 pt-0.5">
+          <span class="sale-price font-monospace" :class="{ 'text-sale': isOnSale }">
             NT$ {{ displayPrice.toLocaleString() }}
           </span>
-          <span v-if="isOnSale" class="original-price font-monospace text-decoration-line-through text-muted">
-            NT$ {{ originalPriceValue.toLocaleString() }}
+          <span
+            v-if="isOnSale"
+            class="original-price font-monospace text-muted text-decoration-line-through"
+          >
+            NT$ {{ displayOriginalPrice.toLocaleString() }}
           </span>
         </div>
       </div>
@@ -108,25 +118,22 @@ const secondImage = computed(() => {
   return hasSecondImage.value ? props.product.images[1] : props.product.image
 })
 
+// 即時對應後台設定的 price（相容舊欄位 basePrice）
 const displayPrice = computed(() => {
   return Number(props.product.price ?? props.product.basePrice ?? 0)
 })
 
-const originalPriceValue = computed(() => {
-  const raw = props.product.originalPrice
-  if (raw === undefined || raw === null || Number.isNaN(Number(raw))) {
-    return displayPrice.value
-  }
-  return Number(raw)
+const displayOriginalPrice = computed(() => {
+  return Number(props.product.originalPrice ?? displayPrice.value)
 })
 
 const isOnSale = computed(() => {
-  return originalPriceValue.value > displayPrice.value && displayPrice.value > 0
+  return displayOriginalPrice.value > displayPrice.value
 })
 
 const isLowStock = computed(() => {
   if (!props.product.skus) return false
-  return props.product.skus.some((s) => s.stock > 0 && s.stock <= 5)
+  return props.product.skus.some((s) => s.stock > 0 && s.stock < 2)
 })
 
 const goToDetail = () => {
@@ -291,8 +298,8 @@ const handleWishlistToggle = () => {
   color: var(--md-text-primary, #2d2621);
 }
 
-.sale-price.is-on-sale {
-  color: #a8383b;
+.sale-price.text-sale {
+  color: #a85858;
 }
 
 .original-price {

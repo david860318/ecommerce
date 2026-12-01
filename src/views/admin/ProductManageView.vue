@@ -159,9 +159,16 @@
                       <div class="fw-bold text-truncate mb-1" :class="isProductPublished(prod) ? 'text-dark' : 'text-muted'" style="max-width: 190px; font-size: 13.5px;" :title="prod.name">
                         {{ prod.name }}
                       </div>
-                      <div class="text-muted small" style="font-size: 11.5px;">
+                      <div class="text-muted small d-flex align-items-center flex-wrap gap-1.5" style="font-size: 11.5px;">
                         <span>{{ prod.category }}</span>
                         <span v-if="prod.subcategory" class="text-secondary"> · {{ prod.subcategory }}</span>
+                        <span
+                          class="badge rounded-pill font-monospace px-2 py-0.5"
+                          :class="prod.seasonType === 'OFF_SEASON' ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-dark text-white'"
+                          style="font-size: 9.5px;"
+                        >
+                          {{ prod.seasonType === 'OFF_SEASON' ? '過季商品' : '新品' }}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -187,7 +194,14 @@
                 <!-- 欄位 3：售價成本毛利（金額與 % 之間保留清晰空格） -->
                 <td class="py-3.5 px-3 font-monospace">
                   <div class="d-flex flex-column gap-1">
-                    <div class="fw-bold text-dark" style="font-size: 13.5px;">NT$ {{ (prod.price || 0).toLocaleString() }}</div>
+                    <div class="d-flex align-items-baseline gap-1.5 flex-wrap">
+                      <span class="fw-bold" :class="Number(prod.originalPrice || prod.price) > Number(prod.price) ? 'text-danger' : 'text-dark'" style="font-size: 13.5px;">
+                        NT$ {{ (prod.price || 0).toLocaleString() }}
+                      </span>
+                      <span v-if="Number(prod.originalPrice || prod.price) > Number(prod.price)" class="text-muted text-decoration-line-through" style="font-size: 11px;">
+                        ${{ Number(prod.originalPrice).toLocaleString() }}
+                      </span>
+                    </div>
                     <div class="text-secondary" style="font-size: 11px;">成本 ${{ getProductCost(prod).toLocaleString() }}</div>
                     <div class="d-flex align-items-center gap-2" style="font-size: 11.5px;">
                       <span class="text-secondary">毛利 ${{ getGrossProfit(prod.price, getProductCost(prod)).toLocaleString() }}</span>
@@ -249,9 +263,16 @@
                 <div class="fw-bold text-dark text-truncate mb-1" style="font-size: 14.5px;" :title="prod.name">
                   {{ prod.name }}
                 </div>
-                <div class="text-muted small text-truncate" style="font-size: 11.5px;">
+                <div class="text-muted small d-flex align-items-center flex-wrap gap-1.5" style="font-size: 11.5px;">
                   <span>{{ prod.category }}</span>
                   <span v-if="prod.subcategory"> · {{ prod.subcategory }}</span>
+                  <span
+                    class="badge rounded-pill font-monospace px-2 py-0.5"
+                    :class="prod.seasonType === 'OFF_SEASON' ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-dark text-white'"
+                    style="font-size: 9.5px;"
+                  >
+                    {{ prod.seasonType === 'OFF_SEASON' ? '過季商品' : '新品' }}
+                  </span>
                 </div>
               </div>
             </div>
@@ -273,7 +294,12 @@
             <div class="d-flex justify-content-between align-items-center mb-3 font-monospace bg-light p-3 rounded-3 border" style="font-size: 12.5px;">
               <div>
                 <span class="text-muted" style="font-size: 11px;">售價：</span>
-                <strong class="text-dark">NT$ {{ (prod.price || 0).toLocaleString() }}</strong>
+                <strong :class="Number(prod.originalPrice || prod.price) > Number(prod.price) ? 'text-danger' : 'text-dark'">
+                  NT$ {{ (prod.price || 0).toLocaleString() }}
+                </strong>
+                <span v-if="Number(prod.originalPrice || prod.price) > Number(prod.price)" class="text-muted text-decoration-line-through ms-1" style="font-size: 10.5px;">
+                  ${{ Number(prod.originalPrice).toLocaleString() }}
+                </span>
               </div>
               <div>
                 <span class="text-muted" style="font-size: 11px;">毛利：</span>
@@ -388,16 +414,20 @@
                 </div>
 
                 <div class="row g-3">
-                  <div class="col-12 col-sm-4">
-                    <label class="form-label text-secondary fw-semibold mb-1">銷售價格 (NT$) *</label>
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">售價 / 特價 (NT$) *</label>
                     <input v-model.number="editForm.price" required type="number" min="0" class="form-control form-control-sm font-monospace py-2" />
                   </div>
-                  <div class="col-12 col-sm-4">
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">原價 (NT$)</label>
+                    <input v-model.number="editForm.originalPrice" type="number" min="0" class="form-control form-control-sm font-monospace py-2" placeholder="同售價可不填" />
+                  </div>
+                  <div class="col-12 col-sm-3">
                     <label class="form-label text-secondary fw-semibold mb-1">單位進貨成本 (NT$) *</label>
                     <input v-model.number="editForm.cost" required type="number" min="0" class="form-control form-control-sm font-monospace py-2" />
                   </div>
-                  <div class="col-12 col-sm-4">
-                    <label class="form-label text-secondary fw-semibold mb-1">預估單件毛利 / 毛利率</label>
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">預估單件毛利</label>
                     <div
                       class="p-2 px-3 rounded-3 border d-flex align-items-center justify-content-between font-monospace"
                       :class="editGrossProfit < 0 ? 'bg-danger-subtle border-danger-subtle text-danger' : 'bg-light text-dark'"
@@ -412,7 +442,14 @@
                 </div>
 
                 <div class="row g-3">
-                  <div class="col-12 col-sm-6">
+                  <div class="col-12 col-sm-4">
+                    <label class="form-label text-secondary fw-semibold mb-1">商品季節類別 *</label>
+                    <select v-model="editForm.seasonType" class="form-select form-select-sm py-2" required>
+                      <option value="NEW">✨ 新品</option>
+                      <option value="OFF_SEASON">🏷️ 過季商品</option>
+                    </select>
+                  </div>
+                  <div class="col-12 col-sm-4">
                     <label class="form-label text-secondary fw-semibold mb-1">主分類 *</label>
                     <select
                       v-model="editForm.category"
@@ -424,7 +461,7 @@
                     </select>
                   </div>
 
-                  <div class="col-12 col-sm-6">
+                  <div class="col-12 col-sm-4">
                     <label class="form-label text-dark fw-bold mb-1">細項分類 (Subcategory) *</label>
                     <div class="input-group input-group-sm">
                       <select
@@ -616,16 +653,20 @@
                 </div>
 
                 <div class="row g-3">
-                  <div class="col-12 col-sm-4">
-                    <label class="form-label text-secondary fw-semibold mb-1">銷售價格 (NT$) *</label>
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">售價 / 特價 (NT$) *</label>
                     <input v-model.number="newForm.price" required type="number" min="0" class="form-control form-control-sm font-monospace py-2" placeholder="0" />
                   </div>
-                  <div class="col-12 col-sm-4">
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">原價 (NT$)</label>
+                    <input v-model.number="newForm.originalPrice" type="number" min="0" class="form-control form-control-sm font-monospace py-2" placeholder="同售價可不填" />
+                  </div>
+                  <div class="col-12 col-sm-3">
                     <label class="form-label text-secondary fw-semibold mb-1">單位進貨成本 (NT$) *</label>
                     <input v-model.number="newForm.cost" required type="number" min="0" class="form-control form-control-sm font-monospace py-2" placeholder="0" />
                   </div>
-                  <div class="col-12 col-sm-4">
-                    <label class="form-label text-secondary fw-semibold mb-1">預估單件毛利 / 毛利率</label>
+                  <div class="col-12 col-sm-3">
+                    <label class="form-label text-secondary fw-semibold mb-1">預估單件毛利</label>
                     <div
                       class="p-2 px-3 rounded-3 border d-flex align-items-center justify-content-between font-monospace"
                       :class="newGrossProfit < 0 ? 'bg-danger-subtle border-danger-subtle text-danger' : 'bg-light text-dark'"
@@ -640,7 +681,14 @@
                 </div>
 
                 <div class="row g-3">
-                  <div class="col-12 col-sm-6">
+                  <div class="col-12 col-sm-4">
+                    <label class="form-label text-secondary fw-semibold mb-1">商品季節類別 *</label>
+                    <select v-model="newForm.seasonType" class="form-select form-select-sm py-2" required>
+                      <option value="NEW">✨ 新品</option>
+                      <option value="OFF_SEASON">🏷️ 過季商品</option>
+                    </select>
+                  </div>
+                  <div class="col-12 col-sm-4">
                     <label class="form-label text-secondary fw-semibold mb-1">主分類 *</label>
                     <select
                       v-model="newForm.category"
@@ -652,7 +700,7 @@
                     </select>
                   </div>
 
-                  <div class="col-12 col-sm-6">
+                  <div class="col-12 col-sm-4">
                     <label class="form-label text-dark fw-bold mb-1">細項分類 (Subcategory) *</label>
                     <div class="input-group input-group-sm">
                       <select
@@ -1022,7 +1070,9 @@ const editForm = reactive({
   category: '',
   subcategory: '',
   isCustomSubcategory: false,
+  seasonType: 'NEW',
   price: 0,
+  originalPrice: 0,
   cost: 0,
   description: '',
   images: [],
@@ -1054,7 +1104,9 @@ const openEditProductModal = (prod) => {
   const defaultSubs = safeGetSubItems(editForm.category)
   editForm.subcategory = prod.subcategory || defaultSubs[0] || ''
   editForm.isCustomSubcategory = false
+  editForm.seasonType = prod.seasonType === 'OFF_SEASON' ? 'OFF_SEASON' : 'NEW'
   editForm.price = Number(prod.price) || 0
+  editForm.originalPrice = Number(prod.originalPrice ?? prod.price) || 0
   editForm.cost = getProductCost(prod)
   editForm.description = prod.description || ''
   editForm.images = prod.images && prod.images.length > 0
@@ -1107,7 +1159,9 @@ const saveEditedProduct = () => {
   target.name = editForm.name.trim()
   target.category = editForm.category
   target.subcategory = editForm.subcategory.trim()
+  target.seasonType = editForm.seasonType === 'OFF_SEASON' ? 'OFF_SEASON' : 'NEW'
   target.price = Number(editForm.price) || 0
+  target.originalPrice = Number(editForm.originalPrice) > 0 ? Number(editForm.originalPrice) : target.price
   target.cost = Math.max(0, Number(editForm.cost) || 0)
   target.description = editForm.description.trim()
 
@@ -1148,7 +1202,9 @@ const newForm = reactive({
   category: 'Top 上衣',
   subcategory: '',
   isCustomSubcategory: false,
+  seasonType: 'NEW',
   price: 0,
+  originalPrice: 0,
   cost: 0,
   description: '',
   images: [],
@@ -1176,7 +1232,9 @@ const openNewProductModal = () => {
   const options = safeGetSubItems(newForm.category)
   newForm.subcategory = options[0] || ''
   newForm.isCustomSubcategory = false
+  newForm.seasonType = 'NEW'
   newForm.price = 0
+  newForm.originalPrice = 0
   newForm.cost = 0
   newForm.description = ''
   newForm.images = []
@@ -1229,7 +1287,9 @@ const createNewProduct = () => {
     isPublished: totalStock > 0,
     category: newForm.category,
     subcategory: newForm.subcategory.trim(),
+    seasonType: newForm.seasonType === 'OFF_SEASON' ? 'OFF_SEASON' : 'NEW',
     price: Number(newForm.price) || 0,
+    originalPrice: Number(newForm.originalPrice) > 0 ? Number(newForm.originalPrice) : (Number(newForm.price) || 0),
     cost: cleanCost,
     image: coverImg,
     images: gallery,

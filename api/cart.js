@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const { rows } = await query(
         `SELECT c.cart_item_id, c.product_id, c.sku_id, c.color, c.size, c.quantity, c.selected,
-                p.name, p.category, p.price, p.cover_image
+                p.name, p.category, COALESCE(to_jsonb(p)->>'season_type', 'NEW') AS season_type, p.price, p.cover_image
          FROM cart_items c
          JOIN products p ON p.id = c.product_id
          WHERE c.user_id = $1
@@ -25,6 +25,7 @@ export default async function handler(req, res) {
           skuId: r.sku_id,
           name: r.name,
           category: r.category || '',
+          seasonType: r.season_type || 'NEW',
           price: Number(r.price),
           color: r.color,
           size: r.size,

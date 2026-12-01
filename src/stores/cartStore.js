@@ -50,6 +50,7 @@ export const useCartStore = defineStore('cartStore', () => {
       existing.price = livePrice
       existing.name = product.name
       existing.category = product.category || existing.category || ''
+      existing.seasonType = product.seasonType || existing.seasonType || 'NEW'
       existing.selected = true
     } else {
       items.value.push({
@@ -58,6 +59,7 @@ export const useCartStore = defineStore('cartStore', () => {
         skuId: skuObj?.skuId || null,
         name: product.name,
         category: product.category || '',
+        seasonType: product.seasonType || 'NEW',
         price: livePrice,
         color,
         size,
@@ -156,6 +158,7 @@ export const useCartStore = defineStore('cartStore', () => {
         i.price = Number(liveProd.price ?? liveProd.basePrice ?? i.price ?? 0)
         i.name = liveProd.name || i.name
         i.category = liveProd.category || i.category || ''
+        i.seasonType = liveProd.seasonType || i.seasonType || 'NEW'
       }
       return i
     })

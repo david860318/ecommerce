@@ -66,23 +66,22 @@
           {{ product.name }}
         </h1>
 
-        <div class="d-flex align-items-baseline gap-2.5 mb-4 flex-wrap">
+        <div class="d-flex align-items-baseline flex-wrap gap-2.5 mb-4">
           <span
             class="fs-4 fw-bold font-monospace"
-            :class="{ 'text-danger': isOnSale }"
-            :style="!isOnSale ? 'color: var(--md-primary);' : ''"
+            :style="{ color: isOnSale ? '#a85858' : 'var(--md-primary)' }"
           >
             NT$ {{ activePrice.toLocaleString() }}
           </span>
           <span
             v-if="isOnSale"
-            class="fs-6 font-monospace text-muted text-decoration-line-through"
+            class="fs-6 text-muted text-decoration-line-through font-monospace"
           >
-            原價 NT$ {{ originalPriceValue.toLocaleString() }}
+            NT$ {{ activeOriginalPrice.toLocaleString() }}
           </span>
           <span
             v-if="isOnSale"
-            class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle font-monospace"
+            class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill font-monospace px-2.5 py-1"
             style="font-size: 11px;"
           >
             特價中
@@ -319,6 +318,7 @@
       @submitted="onReviewSubmitted"
     />
 
+    <!-- 美化版：補貨登記彈窗與燈箱 -->
     <Teleport to="body">
       <Transition name="md-restock-fade">
         <div
@@ -466,17 +466,8 @@ watch(currentSku, (sku) => {
 })
 
 const activePrice = computed(() => Number(product.value?.price ?? product.value?.basePrice ?? 0))
-
-const originalPriceValue = computed(() => {
-  const raw = product.value?.originalPrice
-  if (raw === undefined || raw === null || Number.isNaN(Number(raw))) {
-    return activePrice.value
-  }
-  return Number(raw)
-})
-
-const isOnSale = computed(() => originalPriceValue.value > activePrice.value && activePrice.value > 0)
-
+const activeOriginalPrice = computed(() => Number(product.value?.originalPrice ?? activePrice.value))
+const isOnSale = computed(() => activeOriginalPrice.value > activePrice.value)
 const isOutOfStock = computed(() => !currentSku.value || currentSku.value.stock <= 0)
 
 const eligibleOrder = computed(() => {
