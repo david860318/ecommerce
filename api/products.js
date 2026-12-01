@@ -5,7 +5,7 @@ export default async function handler(req, res) {
     const authUser = verifyAuth(req)
     const action = req.query.action || req.body?.action
 
-    // GET：讀取全部商品（含多圖、SKU 明細）與評價
+    // GET：讀取全部商品（含多圖、SKU 明細、原價與售價）與評價
     if (req.method === 'GET') {
       const [prodRes, imgRes, skuRes, revRes] = await Promise.all([
         query(`SELECT * FROM products ORDER BY featured_order ASC, id DESC`),
@@ -31,24 +31,31 @@ export default async function handler(req, res) {
         })
       }
 
-      const products = prodRes.rows.map(p => ({
-        id: Number(p.id),
-        name: p.name,
-        category: p.category,
-        subcategory: p.subcategory || '',
-        price: Number(p.price),
-        cost: Number(p.cost),
-        salesCount: Number(p.sales_count || 0),
-        tag: p.tag || '',
-        image: p.cover_image,
-        images: imagesMap[p.id]?.length ? imagesMap[p.id] : [p.cover_image],
-        description: p.description || '',
-        isPublished: p.is_published,
-        isHotRanking: p.is_hot_ranking,
-        isSeasonalNew: p.is_seasonal_new,
-        featuredOrder: Number(p.featured_order || 99),
-        skus: skusMap[p.id] || []
-      }))
+      const products = prodRes.rows.map(p => {
+        const priceVal = Number(p.price)
+        const origVal = p.original_price !== null && p.original_price !== undefined
+          ? Number(p.original_price)
+          : priceVal
+        return {
+          id: Number(p.id),
+          name: p.name,
+          category: p.category,
+          subcategory: p.subcategory || '',
+          price: priceVal,
+          originalPrice: origVal,
+          cost: Number(p.cost),
+          salesCount: Number(p.sales_count || 0),
+          tag: p.tag || '',
+          image: p.cover_image,
+          images: imagesMap[p.id]?.length ? imagesMap[p.id] : [p.cover_image],
+          description: p.description || '',
+          isPublished: p.is_published,
+          isHotRanking: p.is_hot_ranking,
+          isSeasonalNew: p.is_seasonal_new,
+          featuredOrder: Number(p.featured_order || 99),
+          skus: skusMap[p.id] || []
+        }
+      })
 
       const reviews = revRes.rows.map(r => ({
         id: r.id,
@@ -94,11 +101,15 @@ export default async function handler(req, res) {
         const cover = p.image || (Array.isArray(p.images) && p.images[0]) || ''
         const totalStock = (p.skus || []).reduce((sum, s) => sum + Number(s.stock || 0), 0)
         const isPublished = p.isPublished !== false && totalStock > 0
+        const salePrice = Number(p.price || 0)
+        const origPrice = p.originalPrice !== undefined && p.originalPrice !== null && Number(p.originalPrice) > 0
+          ? Number(p.originalPrice)
+          : salePrice
 
         const { rows } = await client.query(
-          `INSERT INTO products (name, category, subcategory, price, cost, tag, cover_image, description, is_published, is_hot_ranking, is_seasonal_new, featured_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-          [p.name, p.category, p.subcategory || null, Number(p.price), Number(p.cost || 0), p.tag || null, cover, p.description || '', isPublished, Boolean(p.isHotRanking), Boolean(p.isSeasonalNew), Number(p.featuredOrder || 99)]
+          `INSERT INTO products (name, category, subcategory, price, original_price, cost, tag, cover_image, description, is_published, is_hot_ranking, is_seasonal_new, featured_order)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+          [p.name, p.category, p.subcategory || null, salePrice, origPrice, Number(p.cost || 0), p.tag || null, cover, p.description || '', isPublished, Boolean(p.isHotRanking), Boolean(p.isSeasonalNew), Number(p.featuredOrder || 99)]
         )
         const newId = rows[0].id
 
@@ -123,7 +134,7 @@ export default async function handler(req, res) {
           operator: authUser.name,
           ip: getClientIp(req),
           action: '新增商品',
-          detail: `新增商品【${p.name}】（售價 NT$ ${p.price}，成本 NT$ ${p.cost || 0}）`
+          detail: `新增商品【${p.name}】（售價 NT$ ${salePrice}，原價 NT$ ${origPrice}，成本 NT$ ${p.cost || 0}）`
         })
         return newId
       })
@@ -151,16 +162,20 @@ export default async function handler(req, res) {
           ? p.skus.reduce((sum, s) => sum + Number(s.stock || 0), 0)
           : 1
         const isPublished = p.isPublished !== false && totalStock > 0
+        const salePrice = Number(p.price || 0)
+        const origPrice = p.originalPrice !== undefined && p.originalPrice !== null && Number(p.originalPrice) > 0
+          ? Number(p.originalPrice)
+          : salePrice
 
         await client.query(
           `UPDATE products
-           SET name = $2, category = $3, subcategory = $4, price = $5, cost = $6,
-               tag = $7, cover_image = $8, description = $9, is_published = $10,
-               is_hot_ranking = COALESCE($11, is_hot_ranking),
-               is_seasonal_new = COALESCE($12, is_seasonal_new),
-               featured_order = COALESCE($13, featured_order)
+           SET name = $2, category = $3, subcategory = $4, price = $5, original_price = $6, cost = $7,
+               tag = $8, cover_image = $9, description = $10, is_published = $11,
+               is_hot_ranking = COALESCE($12, is_hot_ranking),
+               is_seasonal_new = COALESCE($13, is_seasonal_new),
+               featured_order = COALESCE($14, featured_order)
            WHERE id = $1`,
-          [prodId, p.name, p.category, p.subcategory || null, Number(p.price), Number(p.cost || 0), p.tag || null, cover, p.description || '', isPublished, p.isHotRanking ?? null, p.isSeasonalNew ?? null, p.featuredOrder ?? null]
+          [prodId, p.name, p.category, p.subcategory || null, salePrice, origPrice, Number(p.cost || 0), p.tag || null, cover, p.description || '', isPublished, p.isHotRanking ?? null, p.isSeasonalNew ?? null, p.featuredOrder ?? null]
         )
 
         if (Array.isArray(p.images)) {

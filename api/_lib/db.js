@@ -73,6 +73,38 @@ export async function writeAuditLog(executor, { operator = '系統自動', ip = 
   )
 }
 
+export async function ensureStoreSettingsTable(executor = pool) {
+  await executor.query(`
+    CREATE TABLE IF NOT EXISTS store_settings (
+      id INTEGER PRIMARY KEY DEFAULT 1,
+      free_shipping_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      free_shipping_threshold INTEGER NOT NULL DEFAULT 1500,
+      points_max_discount_percent INTEGER NOT NULL DEFAULT 50,
+      points_eligible_categories JSONB DEFAULT NULL,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )
+  `)
+  await executor.query(`
+    INSERT INTO store_settings (id, free_shipping_enabled, free_shipping_threshold, points_max_discount_percent, points_eligible_categories)
+    VALUES (1, TRUE, 1500, 50, NULL)
+    ON CONFLICT (id) DO NOTHING
+  `)
+}
+
+export async function getStoreSettings(executor = pool) {
+  await ensureStoreSettingsTable(executor)
+  const { rows } = await executor.query(`SELECT * FROM store_settings WHERE id = 1 LIMIT 1`)
+  const row = rows[0] || {}
+  return {
+    freeShippingEnabled: row.free_shipping_enabled !== false,
+    freeShippingThreshold: Number(row.free_shipping_threshold ?? 1500),
+    pointsMaxDiscountPercent: Number(row.points_max_discount_percent ?? 50),
+    pointsEligibleCategories: Array.isArray(row.points_eligible_categories)
+      ? row.points_eligible_categories
+      : null
+  }
+}
+
 export function getCleanLinePaySite() {
   const raw = (process.env.LINE_PAY_SITE || 'https://sandbox-api-pay.line.me').trim()
   const match = raw.match(/https?:\/\/[a-zA-Z0-9.-]+/)

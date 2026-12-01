@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { withTransaction, verifyAuth, getCleanLinePaySite } from './_lib/db.js'
+import { withTransaction, verifyAuth, getCleanLinePaySite, getStoreSettings } from './_lib/db.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -33,11 +33,13 @@ export default async function handler(req, res) {
 
     if (orderDraft && Array.isArray(orderDraft.items) && orderDraft.items.length > 0) {
       const dbResult = await withTransaction(async (client) => {
+        let userPoints = 0
         if (authUser?.id) {
-          const uRes = await client.query(`SELECT risk_status FROM users WHERE id = $1`, [authUser.id])
+          const uRes = await client.query(`SELECT risk_status, points FROM users WHERE id = $1`, [authUser.id])
           if (['BLOCK_ORDER', 'BANNED'].includes(uRes.rows[0]?.risk_status)) {
             throw new Error('帳號受風控管制，無法建立新訂單')
           }
+          userPoints = Math.max(0, Number(uRes.rows[0]?.points || 0))
         }
 
         const isCvs = (orderDraft.shippingMethod || 'HOME') === 'CVS'
@@ -45,11 +47,13 @@ export default async function handler(req, res) {
           throw new Error('選擇超商純取貨時，請完整填寫超商門市代號與門市名稱')
         }
 
+        const storeSettings = await getStoreSettings(client)
+
         let subtotal = 0
         const verifiedItems = []
         for (const item of orderDraft.items) {
           const pRes = await client.query(
-            `SELECT id, name, price, cost, cover_image FROM products WHERE id = $1`,
+            `SELECT id, name, category, price, cost, cover_image FROM products WHERE id = $1`,
             [Number(item.id)]
           )
           const prod = pRes.rows[0]
@@ -70,6 +74,7 @@ export default async function handler(req, res) {
             productId: prod.id,
             skuId: sku?.sku_id || null,
             name: prod.name,
+            category: prod.category || '',
             color: item.color,
             size: item.size,
             price: Number(prod.price),
@@ -80,8 +85,25 @@ export default async function handler(req, res) {
         }
 
         const couponDiscount = Math.max(0, Math.round(Number(orderDraft.couponDiscount || 0)))
-        const pointsUsed = Math.max(0, Math.round(Number(orderDraft.pointsUsed || 0)))
-        const shippingFee = isCvs ? 60 : 100
+        const subtotalAfterCoupon = Math.max(0, subtotal - couponDiscount)
+
+        // 依後台設定計算可折抵紅利上限（含商品類別複選與折抵 % 數）
+        const eligibleSet = Array.isArray(storeSettings.pointsEligibleCategories)
+          ? new Set(storeSettings.pointsEligibleCategories)
+          : null
+        const eligibleSubtotal = verifiedItems.reduce((sum, vi) => {
+          if (!eligibleSet || eligibleSet.has(vi.category)) {
+            return sum + vi.price * vi.quantity
+          }
+          return sum
+        }, 0)
+        const categoryPointsCap = Math.floor(eligibleSubtotal * (storeSettings.pointsMaxDiscountPercent / 100))
+        const requestedPoints = Math.max(0, Math.round(Number(orderDraft.pointsUsed || 0)))
+        const pointsUsed = Math.min(requestedPoints, userPoints, subtotalAfterCoupon, categoryPointsCap)
+
+        // 依後台免運門檻設定計算運費
+        const isFreeShipping = storeSettings.freeShippingEnabled && subtotal >= storeSettings.freeShippingThreshold
+        const shippingFee = isFreeShipping ? 0 : (isCvs ? 60 : 100)
         const totalAmount = Math.max(0, subtotal - couponDiscount - pointsUsed) + shippingFee
 
         const formattedAddress = isCvs

@@ -66,9 +66,26 @@
           {{ product.name }}
         </h1>
 
-        <div class="d-flex align-items-baseline gap-2 mb-4">
-          <span class="fs-4 fw-bold font-monospace" style="color: var(--md-primary);">
+        <div class="d-flex align-items-baseline gap-2.5 mb-4 flex-wrap">
+          <span
+            class="fs-4 fw-bold font-monospace"
+            :class="{ 'text-danger': isOnSale }"
+            :style="!isOnSale ? 'color: var(--md-primary);' : ''"
+          >
             NT$ {{ activePrice.toLocaleString() }}
+          </span>
+          <span
+            v-if="isOnSale"
+            class="fs-6 font-monospace text-muted text-decoration-line-through"
+          >
+            原價 NT$ {{ originalPriceValue.toLocaleString() }}
+          </span>
+          <span
+            v-if="isOnSale"
+            class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle font-monospace"
+            style="font-size: 11px;"
+          >
+            特價中
           </span>
         </div>
 
@@ -302,7 +319,6 @@
       @submitted="onReviewSubmitted"
     />
 
-    <!-- 美化版：補貨登記彈窗與燈箱 -->
     <Teleport to="body">
       <Transition name="md-restock-fade">
         <div
@@ -450,6 +466,17 @@ watch(currentSku, (sku) => {
 })
 
 const activePrice = computed(() => Number(product.value?.price ?? product.value?.basePrice ?? 0))
+
+const originalPriceValue = computed(() => {
+  const raw = product.value?.originalPrice
+  if (raw === undefined || raw === null || Number.isNaN(Number(raw))) {
+    return activePrice.value
+  }
+  return Number(raw)
+})
+
+const isOnSale = computed(() => originalPriceValue.value > activePrice.value && activePrice.value > 0)
+
 const isOutOfStock = computed(() => !currentSku.value || currentSku.value.stock <= 0)
 
 const eligibleOrder = computed(() => {

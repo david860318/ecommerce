@@ -37,6 +37,13 @@ export const useMarketingStore = defineStore('marketing', () => {
     }
   ])
 
+  const storeSettings = ref({
+    freeShippingEnabled: true,
+    freeShippingThreshold: 1500,
+    pointsMaxDiscountPercent: 50,
+    pointsEligibleCategories: null
+  })
+
   const couponTemplates = ref([])
   const autoDispatchRules = ref([])
   const isLoaded = ref(false)
@@ -52,6 +59,16 @@ export const useMarketingStore = defineStore('marketing', () => {
         if (Array.isArray(res.vipTiers) && res.vipTiers.length > 0) {
           vipTiers.value = res.vipTiers
         }
+        if (res.storeSettings) {
+          storeSettings.value = {
+            freeShippingEnabled: res.storeSettings.freeShippingEnabled !== false,
+            freeShippingThreshold: Number(res.storeSettings.freeShippingThreshold ?? 1500),
+            pointsMaxDiscountPercent: Number(res.storeSettings.pointsMaxDiscountPercent ?? 50),
+            pointsEligibleCategories: Array.isArray(res.storeSettings.pointsEligibleCategories)
+              ? res.storeSettings.pointsEligibleCategories
+              : null
+          }
+        }
         if (Array.isArray(res.couponTemplates)) couponTemplates.value = res.couponTemplates
         if (Array.isArray(res.autoDispatchRules)) autoDispatchRules.value = res.autoDispatchRules
         isLoaded.value = true
@@ -59,6 +76,17 @@ export const useMarketingStore = defineStore('marketing', () => {
     } catch (err) {
       console.warn('[marketingStore] 載入資料庫行銷設定失敗：', err.message)
     }
+  }
+
+  const saveStoreSettings = async (payload) => {
+    const res = await apiRequest('/api/marketing-cms', {
+      method: 'PUT',
+      body: JSON.stringify({ resource: 'store-settings', ...payload })
+    })
+    if (res.success && res.storeSettings) {
+      storeSettings.value = res.storeSettings
+    }
+    return res
   }
 
   const getSubItemsByCategory = (categoryName) => {
@@ -213,10 +241,12 @@ export const useMarketingStore = defineStore('marketing', () => {
     banners,
     categoryTree,
     vipTiers,
+    storeSettings,
     couponTemplates,
     autoDispatchRules,
     isLoaded,
     fetchMarketingConfig,
+    saveStoreSettings,
     getSubItemsByCategory,
     addVipTier,
     saveVipTier,

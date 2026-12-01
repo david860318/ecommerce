@@ -86,6 +86,19 @@
         </div>
 
         <div v-if="cartStore.items.length > 0" class="p-4 border-top bg-light">
+          <div
+            v-if="freeShippingEnabled"
+            class="mb-2.5 px-3 py-2 rounded-3 border bg-white font-monospace d-flex justify-content-between align-items-center"
+            style="font-size: 11px;"
+          >
+            <span v-if="cartStore.totalPrice >= freeShippingThreshold" class="text-success fw-bold">
+              ✓ 已達免運門檻（滿 NT$ {{ freeShippingThreshold.toLocaleString() }}）
+            </span>
+            <span v-else class="text-secondary">
+              再消費 <strong class="text-dark">NT$ {{ (freeShippingThreshold - cartStore.totalPrice).toLocaleString() }}</strong> 即享免運
+            </span>
+          </div>
+
           <div class="d-flex justify-content-between align-items-center mb-3 font-monospace">
             <span class="text-secondary small">已選商品總計 ({{ cartStore.totalCount }} 件)</span>
             <strong class="fs-5 fw-bold text-dark">NT$ {{ cartStore.totalPrice.toLocaleString() }}</strong>
@@ -110,6 +123,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCartStore } from '../stores/cartStore'
+import { useMarketingStore } from '../stores/marketingStore'
 import { apiRequest, getAuthToken } from '../services/apiClient'
 import { showToast } from '../composables/useToast'
 
@@ -117,6 +131,10 @@ const CHECKOUT_DRAFT_KEY = 'md_checkout_form_draft_v1'
 
 const router = useRouter()
 const cartStore = useCartStore()
+const marketingStore = useMarketingStore()
+
+const freeShippingEnabled = computed(() => marketingStore.storeSettings?.freeShippingEnabled !== false)
+const freeShippingThreshold = computed(() => Math.max(0, Number(marketingStore.storeSettings?.freeShippingThreshold ?? 1500)))
 
 const allSelectedProxy = computed({
   get: () => cartStore.isAllSelected,

@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const { rows } = await query(
         `SELECT c.cart_item_id, c.product_id, c.sku_id, c.color, c.size, c.quantity, c.selected,
-                p.name, p.price, p.cover_image
+                p.name, p.category, p.price, p.cover_image
          FROM cart_items c
          JOIN products p ON p.id = c.product_id
          WHERE c.user_id = $1
@@ -24,6 +24,7 @@ export default async function handler(req, res) {
           cartItemId: r.cart_item_id,
           skuId: r.sku_id,
           name: r.name,
+          category: r.category || '',
           price: Number(r.price),
           color: r.color,
           size: r.size,

@@ -8,6 +8,7 @@ import DashboardView from '../views/admin/DashboardView.vue'
 import ProductManageView from '../views/admin/ProductManageView.vue'
 import OrderManageView from '../views/admin/OrderManageView.vue'
 import MarketingCrmView from '../views/admin/MarketingCrmView.vue'
+import PromotionSettingsView from '../views/admin/PromotionSettingsView.vue'
 import CmsLayoutView from '../views/admin/CmsLayoutView.vue'
 import AuditLogView from '../views/admin/AuditLogView.vue'
 import OrderSuccessView from '../views/OrderSuccessView.vue'
@@ -59,6 +60,7 @@ export const router = createRouter({
         { path: 'products', name: 'admin-products', component: ProductManageView },
         { path: 'orders', name: 'admin-orders', component: OrderManageView },
         { path: 'marketing', name: 'admin-marketing', component: MarketingCrmView },
+        { path: 'settings', name: 'admin-settings', component: PromotionSettingsView },
         { path: 'cms', name: 'admin-cms', component: CmsLayoutView },
         { path: 'cs', name: 'admin-cs', component: CustomerServiceView },
         { path: 'logs', name: 'admin-logs', component: AuditLogView }

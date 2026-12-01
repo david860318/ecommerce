@@ -1,4 +1,4 @@
-import { query, withTransaction, verifyAuth, getClientIp, writeAuditLog } from './_lib/db.js'
+import { query, withTransaction, verifyAuth, getClientIp, writeAuditLog, ensureStoreSettingsTable, getStoreSettings } from './_lib/db.js'
 
 function buildCategoryTree(rows) {
   const primaries = rows.filter(r => r.level === 1)
@@ -23,16 +23,18 @@ export default async function handler(req, res) {
 
     // GET：一次載入所有前台/後台行銷與 CMS 設定
     if (req.method === 'GET') {
-      const [bannersRes, catsRes, tiersRes, couponsRes, rulesRes] = await Promise.all([
+      const [bannersRes, catsRes, tiersRes, couponsRes, rulesRes, storeSettings] = await Promise.all([
         query(`SELECT * FROM cms_banners ORDER BY sort_order ASC, id ASC`),
         query(`SELECT * FROM categories WHERE is_active = TRUE ORDER BY level ASC, sort_order ASC, id ASC`),
         query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`),
         query(`SELECT * FROM coupon_templates ORDER BY created_at DESC`),
-        query(`SELECT * FROM auto_dispatch_rules ORDER BY created_at DESC`)
+        query(`SELECT * FROM auto_dispatch_rules ORDER BY created_at DESC`),
+        getStoreSettings()
       ])
 
       return res.status(200).json({
         success: true,
+        storeSettings,
         banners: bannersRes.rows.map(b => ({
           id: b.id,
           tag: b.tag || '',
@@ -82,6 +84,59 @@ export default async function handler(req, res) {
 
     if (!authUser || authUser.role !== 'ADMIN') {
       return res.status(403).json({ success: false, message: '僅限管理員操作' })
+    }
+
+    // 商店促銷規則設定（免運門檻、紅利折抵上限 % 與可折抵商品類別）
+    if (resource === 'store-settings' && (req.method === 'POST' || req.method === 'PUT')) {
+      const s = req.body || {}
+      const freeShippingEnabled = s.freeShippingEnabled !== false
+      const freeShippingThreshold = Math.max(0, Math.round(Number(s.freeShippingThreshold ?? 1500)))
+      const pointsMaxDiscountPercent = Math.min(100, Math.max(0, Math.round(Number(s.pointsMaxDiscountPercent ?? 50))))
+      const pointsEligibleCategories = Array.isArray(s.pointsEligibleCategories)
+        ? [...new Set(s.pointsEligibleCategories.map(c => String(c).trim()).filter(Boolean))]
+        : null
+
+      await withTransaction(async (client) => {
+        await ensureStoreSettingsTable(client)
+        await client.query(
+          `INSERT INTO store_settings
+           (id, free_shipping_enabled, free_shipping_threshold, points_max_discount_percent, points_eligible_categories, updated_at)
+           VALUES (1, $1, $2, $3, $4::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE
+           SET free_shipping_enabled = EXCLUDED.free_shipping_enabled,
+               free_shipping_threshold = EXCLUDED.free_shipping_threshold,
+               points_max_discount_percent = EXCLUDED.points_max_discount_percent,
+               points_eligible_categories = EXCLUDED.points_eligible_categories,
+               updated_at = NOW()`,
+          [
+            freeShippingEnabled,
+            freeShippingThreshold,
+            pointsMaxDiscountPercent,
+            pointsEligibleCategories ? JSON.stringify(pointsEligibleCategories) : null
+          ]
+        )
+
+        const shippingDesc = freeShippingEnabled ? `滿 NT$${freeShippingThreshold} 免運` : '未啟用免運'
+        const catDesc = pointsEligibleCategories === null
+          ? '全類別'
+          : (pointsEligibleCategories.length > 0 ? pointsEligibleCategories.join('、') : '未開放任何類別')
+        await writeAuditLog(client, {
+          operator: authUser.name,
+          ip: getClientIp(req),
+          action: '更新免運與紅利折抵規則',
+          detail: `免運：${shippingDesc}；紅利上限：${pointsMaxDiscountPercent}%；適用類別：${catDesc}`
+        })
+      })
+
+      return res.status(200).json({
+        success: true,
+        storeSettings: {
+          freeShippingEnabled,
+          freeShippingThreshold,
+          pointsMaxDiscountPercent,
+          pointsEligibleCategories
+        }
+      })
     }
 
     // VIP 階級 CRUD
