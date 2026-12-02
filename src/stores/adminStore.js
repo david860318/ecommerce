@@ -110,7 +110,7 @@ export const useAdminStore = defineStore('admin', () => {
         method: 'POST',
         body: JSON.stringify({ action: 'update-shipping-status', orderId, shippingStatus, trackingNumber })
       })
-      await Promise.all([fetchOrders(), authStore.initSession(), fetchLogs()])
+      await Promise.all([fetchOrders(), authStore.initSession(true), fetchLogs(), authStore.fetchMemberList()])
       return res
     } catch (err) {
       return { success: false, message: err.message }
@@ -122,7 +122,9 @@ export const useAdminStore = defineStore('admin', () => {
       method: 'POST',
       body: JSON.stringify({ action: 'complete', orderId })
     })
-    await Promise.all([fetchOrders(), authStore.initSession(), fetchLogs()])
+    const tasks = [fetchOrders(), authStore.initSession(true)]
+    if (authStore.isAdmin) tasks.push(fetchLogs(), authStore.fetchMemberList())
+    await Promise.all(tasks)
     return res
   }
 

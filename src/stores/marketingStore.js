@@ -30,10 +30,12 @@ export const useMarketingStore = defineStore('marketing', () => {
       id: 'GENERAL',
       name: '一般會員 (GENERAL)',
       minSpend: 0,
+      maintainSpend: 0,
+      validityMonths: 12,
       discountRate: 1.0,
-      pointsEarnRate: 1,
+      pointsEarnRate: 100,
       badgeColor: 'bg-secondary-subtle text-secondary',
-      description: '註冊即享基礎會員資格，消費回饋 1% 紅利點數'
+      description: '註冊即享基礎會員資格，實付 $1 回饋 1 點紅利（每 100 點折 $10）'
     }
   ])
 
@@ -109,8 +111,10 @@ export const useMarketingStore = defineStore('marketing', () => {
       id: cleanId,
       name: newTier.name.trim(),
       minSpend: Number(newTier.minSpend) || 0,
+      maintainSpend: Math.max(0, Number(newTier.maintainSpend) || 0),
+      validityMonths: Math.max(1, Number(newTier.validityMonths) || 12),
       discountRate: Number(newTier.discountRate) || 1.0,
-      pointsEarnRate: Number(newTier.pointsEarnRate) || 1,
+      pointsEarnRate: Number(newTier.pointsEarnRate ?? 100),
       badgeColor: newTier.badgeColor || 'bg-primary-subtle text-primary',
       description: newTier.description || '專屬 VIP 尊榮禮遇'
     }

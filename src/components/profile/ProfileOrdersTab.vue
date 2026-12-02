@@ -781,30 +781,29 @@ const confirmOrderCompleted = async (ord) => {
   )
   if (!confirmed) return
 
-  ord.status = '已完成'
-  ord.totalAmount = paidAmt
-  expandedOrderIds.value[orderId] = true
+  try {
+    const res = await adminStore.completeOrder(orderId)
+    ord.status = '已完成'
+    ord.totalAmount = paidAmt
+    ord.rewardsSettled = true
+    if (res?.earnedPoints !== undefined) {
+      ord.earnedPoints = Number(res.earnedPoints || 0)
+    }
+    expandedOrderIds.value[orderId] = true
 
-  const earnRate = Number(authStore.currentVipTier?.pointsEarnRate || 1)
-  const calculatedPts = Math.max(1, Math.floor((paidAmt * earnRate) / 100))
-  ord.earnedPoints = calculatedPts
-
-  let notifyMsg = `🎉 訂單 #${orderId} 已完成！`
-  if (authStore.settleCompletedOrderRewards) {
-    const res = authStore.settleCompletedOrderRewards(ord)
+    let notifyMsg = `🎉 訂單 #${orderId} 已完成！`
     if (res?.earnedPoints) {
       notifyMsg += `\n本次入帳紅利點數：+${res.earnedPoints} 點`
     }
     if (res?.upgradedTier) {
       notifyMsg += `\n✨ 恭喜晉升至【${res.upgradedTier.name}】！`
     }
-  }
-  notifyMsg += `\n\n已為您展開此筆訂單，現在可直接點擊商品右側的「★ 填寫評價」按鈕分享穿搭心得！`
+    notifyMsg += `\n\n已為您展開此筆訂單，現在可直接點擊商品右側的「★ 填寫評價」按鈕分享穿搭心得！`
 
-  if (adminStore.addAuditLog) {
-    adminStore.addAuditLog('會員完成訂單', `訂單 #${orderId} 已完成簽收，計入實付消費 NT$ ${paidAmt.toLocaleString()}`)
+    showToast(notifyMsg, 'success', '訂單已完成')
+  } catch (err) {
+    showToast(err?.message || '完成訂單失敗，請稍後再試', 'error', '操作失敗')
   }
-  showToast(notifyMsg, 'success', '訂單已完成')
 }
 
 const returnModalState = reactive({

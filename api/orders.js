@@ -1,4 +1,4 @@
-import { pool, query, withTransaction, verifyAuth, getClientIp, writeAuditLog } from './_lib/db.js'
+import { pool, query, withTransaction, verifyAuth, getClientIp, writeAuditLog, grantUserPoints, syncUserVipTierCycle, addMonthsToDate } from './_lib/db.js'
 
 function formatTaipeiDateTime(val) {
   if (!val) return ''
@@ -189,6 +189,7 @@ export default async function handler(req, res) {
           const pts = Number(ord.points_used || 0)
           if (pts > 0 && ord.user_id) {
             await client.query(`UPDATE users SET points = points + $2 WHERE id = $1`, [ord.user_id, pts])
+            await grantUserPoints(client, { userId: ord.user_id, orderId: `${orderId}-REFUND`, points: pts })
           }
 
           await writeAuditLog(client, {
@@ -278,28 +279,46 @@ export default async function handler(req, res) {
 
           let earnedPoints = Number(ord.earned_points || 0)
 
-          if (shippingStatus === 'PICKED_UP' && !ord.rewards_settled && ord.user_id) {
-            const userRes = await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [ord.user_id])
+          if (shippingStatus === 'PICKED_UP' && !ord.rewards_settled && (ord.user_id || ord.email)) {
+            const userRes = ord.user_id
+              ? await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [ord.user_id])
+              : await client.query(`SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE`, [ord.email])
             const u = userRes.rows[0]
             if (u) {
+              const synced = await syncUserVipTierCycle(client, u.id)
               const tiersRes = await client.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
               const tiers = tiersRes.rows
-              const currentTier = tiers.find(t => t.id === u.vip_tier_id) || tiers[0]
-              earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier?.points_earn_rate || 1)) / 100))
-              const newTotalSpent = Number(u.total_spent) + Number(ord.total_amount)
+              const currentTier = tiers.find(t => t.id === synced.vipTierId) || tiers[0]
+              earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier?.points_earn_rate ?? 100)) / 100))
+              const newTotalSpent = Number(u.total_spent || 0) + Number(ord.total_amount)
+              const newCycleSpent = Number(synced.cycleSpent || 0) + Number(ord.total_amount)
 
               let qualifiedTier = tiers[0]
               for (const t of tiers) {
-                if (newTotalSpent >= Number(t.min_spend)) qualifiedTier = t
+                if (newCycleSpent >= Number(t.min_spend)) qualifiedTier = t
               }
-              const oldIdx = tiers.findIndex(t => t.id === u.vip_tier_id)
+              const oldIdx = tiers.findIndex(t => t.id === synced.vipTierId)
               const newIdx = tiers.findIndex(t => t.id === qualifiedTier?.id)
-              const nextTierId = newIdx > oldIdx ? qualifiedTier.id : u.vip_tier_id
+              const upgraded = newIdx > oldIdx
+              const nextTierId = upgraded ? qualifiedTier.id : synced.vipTierId
+              const nextStartedAt = upgraded ? new Date() : synced.vipTierStartedAt
+              const nextExpiresAt = upgraded
+                ? addMonthsToDate(nextStartedAt, Number(qualifiedTier?.validity_months || 12))
+                : synced.vipTierExpiresAt
 
               await client.query(
-                `UPDATE users SET total_spent = $2, points = points + $3, order_count = order_count + 1, vip_tier_id = $4 WHERE id = $1`,
-                [u.id, newTotalSpent, earnedPoints, nextTierId]
+                `UPDATE users
+                 SET total_spent = $2,
+                     cycle_spent = $3,
+                     points = points + $4,
+                     order_count = order_count + 1,
+                     vip_tier_id = $5,
+                     vip_tier_started_at = $6,
+                     vip_tier_expires_at = $7
+                 WHERE id = $1`,
+                [u.id, newTotalSpent, newCycleSpent, earnedPoints, nextTierId, nextStartedAt, nextExpiresAt]
               )
+              await grantUserPoints(client, { userId: u.id, orderId, points: earnedPoints })
               await client.query(
                 `UPDATE orders SET earned_points = $2, rewards_settled = TRUE WHERE order_id = $1`,
                 [orderId, earnedPoints]
@@ -345,30 +364,50 @@ export default async function handler(req, res) {
           let earnedPoints = Number(ord.earned_points || 0)
           let upgradedTier = null
 
-          if (!ord.rewards_settled && ord.user_id) {
-            const userRes = await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [ord.user_id])
+          if (!ord.rewards_settled && (ord.user_id || ord.email)) {
+            const userRes = ord.user_id
+              ? await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [ord.user_id])
+              : await client.query(`SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE`, [ord.email])
             const u = userRes.rows[0]
-            const tiersRes = await client.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
-            const tiers = tiersRes.rows
+            if (u) {
+              const synced = await syncUserVipTierCycle(client, u.id)
+              const tiersRes = await client.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
+              const tiers = tiersRes.rows
 
-            const currentTier = tiers.find(t => t.id === u.vip_tier_id) || tiers[0]
-            earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier.points_earn_rate)) / 100))
-            const newTotalSpent = Number(u.total_spent) + Number(ord.total_amount)
+              const currentTier = tiers.find(t => t.id === synced.vipTierId) || tiers[0]
+              earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier?.points_earn_rate ?? 100)) / 100))
+              const newTotalSpent = Number(u.total_spent || 0) + Number(ord.total_amount)
+              const newCycleSpent = Number(synced.cycleSpent || 0) + Number(ord.total_amount)
 
-            let qualifiedTier = tiers[0]
-            for (const t of tiers) {
-              if (newTotalSpent >= Number(t.min_spend)) qualifiedTier = t
+              let qualifiedTier = tiers[0]
+              for (const t of tiers) {
+                if (newCycleSpent >= Number(t.min_spend)) qualifiedTier = t
+              }
+
+              const oldIdx = tiers.findIndex(t => t.id === synced.vipTierId)
+              const newIdx = tiers.findIndex(t => t.id === qualifiedTier.id)
+              const upgraded = newIdx > oldIdx
+              const nextTierId = upgraded ? qualifiedTier.id : synced.vipTierId
+              if (upgraded) upgradedTier = qualifiedTier
+              const nextStartedAt = upgraded ? new Date() : synced.vipTierStartedAt
+              const nextExpiresAt = upgraded
+                ? addMonthsToDate(nextStartedAt, Number(qualifiedTier?.validity_months || 12))
+                : synced.vipTierExpiresAt
+
+              await client.query(
+                `UPDATE users
+                 SET total_spent = $2,
+                     cycle_spent = $3,
+                     points = points + $4,
+                     order_count = order_count + 1,
+                     vip_tier_id = $5,
+                     vip_tier_started_at = $6,
+                     vip_tier_expires_at = $7
+                 WHERE id = $1`,
+                [u.id, newTotalSpent, newCycleSpent, earnedPoints, nextTierId, nextStartedAt, nextExpiresAt]
+              )
+              await grantUserPoints(client, { userId: u.id, orderId, points: earnedPoints })
             }
-
-            const oldIdx = tiers.findIndex(t => t.id === u.vip_tier_id)
-            const newIdx = tiers.findIndex(t => t.id === qualifiedTier.id)
-            const nextTierId = newIdx > oldIdx ? qualifiedTier.id : u.vip_tier_id
-            if (newIdx > oldIdx) upgradedTier = qualifiedTier
-
-            await client.query(
-              `UPDATE users SET total_spent = $2, points = points + $3, order_count = order_count + 1, vip_tier_id = $4 WHERE id = $1`,
-              [u.id, newTotalSpent, earnedPoints, nextTierId]
-            )
           }
 
           await client.query(

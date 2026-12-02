@@ -85,8 +85,16 @@
                       <input v-model="tier.name" type="text" class="form-control form-control-sm py-1.5 px-2.5 bg-white" />
                     </div>
                     <div class="col-12 col-sm-6">
-                      <label class="form-label text-secondary fw-semibold mb-1.5">升級門檻：累積消費 (NT$)</label>
+                      <label class="form-label text-secondary fw-semibold mb-1.5">晉升門檻：週期累積 (NT$)</label>
                       <input v-model.number="tier.minSpend" type="number" min="0" step="500" class="form-control form-control-sm font-monospace py-1.5 px-2.5 bg-white" />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label text-secondary fw-semibold mb-1.5">1年維持門檻 (NT$，0=免考核)</label>
+                      <input v-model.number="tier.maintainSpend" type="number" min="0" step="500" class="form-control form-control-sm font-monospace py-1.5 px-2.5 bg-white" />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label text-secondary fw-semibold mb-1.5">會籍有效期限 (月)</label>
+                      <input v-model.number="tier.validityMonths" type="number" min="1" max="60" step="1" class="form-control form-control-sm font-monospace py-1.5 px-2.5 bg-white" />
                     </div>
                   </div>
                 </div>
@@ -103,9 +111,9 @@
                       </div>
                     </div>
                     <div class="col-12 col-sm-6">
-                      <label class="form-label text-secondary fw-semibold mb-1.5">消費紅利點數回饋 (%)</label>
+                      <label class="form-label text-secondary fw-semibold mb-1.5">消費紅利回饋 (%)（100% = $1 換 1 點）</label>
                       <div class="input-group input-group-sm">
-                        <input v-model.number="tier.pointsEarnRate" type="number" min="0" max="50" step="1" class="form-control font-monospace py-1.5 px-2.5 bg-white" />
+                        <input v-model.number="tier.pointsEarnRate" type="number" min="0" max="500" step="10" class="form-control font-monospace py-1.5 px-2.5 bg-white" />
                         <span class="input-group-text font-monospace bg-white text-primary fw-bold px-2.5">%</span>
                       </div>
                     </div>
@@ -121,7 +129,7 @@
 
             <div class="pt-3 mt-1 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
               <span class="text-muted font-monospace px-1" style="font-size: 11px;">
-                權益摘要：{{ tier.discountRate === 1 ? '無折扣' : Math.round(tier.discountRate * 100) + '折' }} · 回饋 {{ tier.pointsEarnRate }}%
+                晉升 ${{ (tier.minSpend || 0).toLocaleString() }} · 維持 ${{ (tier.maintainSpend || 0).toLocaleString() }} / {{ tier.validityMonths || 12 }}月 · {{ tier.discountRate === 1 ? '無折扣' : Math.round(tier.discountRate * 100) + '折' }} · 回饋 {{ tier.pointsEarnRate }}%
               </span>
               <button
                 type="button"
@@ -357,6 +365,7 @@
 
                 <td class="py-3 px-3">
                   <div class="font-monospace fw-semibold text-dark">NT$ {{ (member.totalSpent || 0).toLocaleString() }}</div>
+                  <div class="text-primary font-monospace" style="font-size: 10.5px;">週期 NT$ {{ (member.cycleSpent || 0).toLocaleString() }} · {{ member.vipTierExpiresAt ? '效期 ' + member.vipTierExpiresAt : '永久' }}</div>
                   <div class="text-muted font-monospace" style="font-size: 10.5px;">成交 {{ member.orderCount || 0 }} 筆</div>
                   <div v-if="member.abandonCount > 0" class="text-danger font-monospace fw-bold" style="font-size: 10px;">
                     ⚠ 未取 {{ member.abandonCount }} 次
@@ -434,9 +443,12 @@
                     <div class="fw-bold font-monospace text-dark">{{ viewingMemberOrders.length }} 筆</div>
                   </div>
                   <div class="col-6 col-sm-3">
-                    <div class="text-muted font-monospace mb-1" style="font-size: 10.5px;">已結算累積消費</div>
+                    <div class="text-muted font-monospace mb-1" style="font-size: 10.5px;">週期 / 總消費</div>
                     <div class="fw-bold font-monospace text-primary">
-                      NT$ {{ (viewingMember.totalSpent || 0).toLocaleString() }}
+                      NT$ {{ (viewingMember.cycleSpent || 0).toLocaleString() }}
+                    </div>
+                    <div class="text-muted font-monospace" style="font-size: 10px;">
+                      總計 NT$ {{ (viewingMember.totalSpent || 0).toLocaleString() }} · {{ viewingMember.vipTierExpiresAt ? '效期 ' + viewingMember.vipTierExpiresAt : '永久' }}
                     </div>
                   </div>
                   <div class="col-6 col-sm-3">
@@ -589,9 +601,17 @@
                   </div>
                 </div>
                 <div class="row g-3">
-                  <div class="col-4">
-                    <label class="form-label text-secondary fw-semibold mb-1.5">升級門檻 (NT$) *</label>
+                  <div class="col-6">
+                    <label class="form-label text-secondary fw-semibold mb-1.5">晉升門檻 (NT$) *</label>
                     <input v-model.number="newTierForm.minSpend" required type="number" min="0" step="500" class="form-control form-control-sm font-monospace py-2 px-2.5" />
+                  </div>
+                  <div class="col-6">
+                    <label class="form-label text-secondary fw-semibold mb-1.5">1年維持門檻 (NT$)</label>
+                    <input v-model.number="newTierForm.maintainSpend" required type="number" min="0" step="500" class="form-control form-control-sm font-monospace py-2 px-2.5" />
+                  </div>
+                  <div class="col-4">
+                    <label class="form-label text-secondary fw-semibold mb-1.5">效期 (月) *</label>
+                    <input v-model.number="newTierForm.validityMonths" required type="number" min="1" max="60" step="1" class="form-control form-control-sm font-monospace py-2 px-2.5" />
                   </div>
                   <div class="col-4">
                     <label class="form-label text-secondary fw-semibold mb-1.5">折扣率 (0.88=88折)</label>
@@ -599,7 +619,7 @@
                   </div>
                   <div class="col-4">
                     <label class="form-label text-secondary fw-semibold mb-1.5">點數回饋 (%) *</label>
-                    <input v-model.number="newTierForm.pointsEarnRate" required type="number" min="0" max="50" class="form-control form-control-sm font-monospace py-2 px-2.5" />
+                    <input v-model.number="newTierForm.pointsEarnRate" required type="number" min="0" max="500" step="10" class="form-control form-control-sm font-monospace py-2 px-2.5" />
                   </div>
                 </div>
                 <div>
@@ -857,8 +877,10 @@ const newTierForm = reactive({
   id: '',
   name: '',
   minSpend: 20000,
+  maintainSpend: 10000,
+  validityMonths: 12,
   discountRate: 0.88,
-  pointsEarnRate: 6,
+  pointsEarnRate: 100,
   description: ''
 })
 
@@ -866,8 +888,10 @@ const openNewTierModal = () => {
   newTierForm.id = ''
   newTierForm.name = ''
   newTierForm.minSpend = 20000
+  newTierForm.maintainSpend = 10000
+  newTierForm.validityMonths = 12
   newTierForm.discountRate = 0.88
-  newTierForm.pointsEarnRate = 6
+  newTierForm.pointsEarnRate = 100
   newTierForm.description = ''
   showNewTierModal.value = true
 }
@@ -897,9 +921,14 @@ const handleDeleteTier = async (tier) => {
   }
 }
 
-const saveTierSetting = (tier) => {
-  if (adminStore.addAuditLog) adminStore.addAuditLog('調整 VIP 階級設定', `更新【${tier.name}】設定`)
-  showToast(`已儲存【${tier.name}】設定！`, 'success', '階級設定已儲存')
+const saveTierSetting = async (tier) => {
+  try {
+    await marketingStore.saveVipTier(tier)
+    if (adminStore.addAuditLog) adminStore.addAuditLog('調整 VIP 階級設定', `更新【${tier.name}】設定（點數回饋 ${tier.pointsEarnRate}%）`)
+    showToast(`已儲存【${tier.name}】設定！`, 'success', '階級設定已儲存')
+  } catch (err) {
+    showToast(err?.message || '儲存 VIP 階級設定失敗', 'error', '儲存失敗')
+  }
 }
 
 // ==================== 2. 自動派發規則新增與執行 ====================

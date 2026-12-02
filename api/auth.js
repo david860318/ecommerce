@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs'
-import { pool, query, withTransaction, signToken, verifyAuth, getClientIp, writeAuditLog } from './_lib/db.js'
+import { pool, query, withTransaction, signToken, verifyAuth, getClientIp, writeAuditLog, syncAndGetUserPointsSummary, ensureVipTierColumns, syncUserVipTierCycle, addMonthsToDate } from './_lib/db.js'
 
 function handleCors(req, res) {
   const origin = req.headers?.origin || '*'
@@ -39,10 +39,11 @@ function normalizePhone(val) {
 }
 
 async function loadFullUserProfile(userId) {
+  await syncUserVipTierCycle(pool, userId)
   const [userRes, relatedRes] = await Promise.all([
     query(
       `SELECT id, name, email, phone, birthday, avatar, role, vip_tier_id,
-              total_spent, points, order_count, abandon_count, risk_status, notes
+              total_spent, cycle_spent, vip_tier_started_at, vip_tier_expires_at, points, order_count, abandon_count, risk_status, notes
        FROM users WHERE id = $1 LIMIT 1`,
       [userId]
     ),
@@ -71,6 +72,7 @@ async function loadFullUserProfile(userId) {
   const addresses = Array.isArray(rel.addresses) ? rel.addresses : []
   const coupons = Array.isArray(rel.coupons) ? rel.coupons : []
   const wishlist = Array.isArray(rel.wishlist) ? rel.wishlist : []
+  const pointsSummary = await syncAndGetUserPointsSummary(pool, u.id, u.points)
 
   return {
     id: u.id,
@@ -84,7 +86,12 @@ async function loadFullUserProfile(userId) {
     isAdmin: u.role === 'ADMIN',
     vipTierId: u.vip_tier_id,
     totalSpent: Number(u.total_spent || 0),
-    points: Number(u.points || 0),
+    cycleSpent: Number(u.cycle_spent || 0),
+    vipTierStartedAt: formatDateOnly(u.vip_tier_started_at),
+    vipTierExpiresAt: formatDateOnly(u.vip_tier_expires_at),
+    points: pointsSummary.activePoints,
+    expiringPointsInMonth: pointsSummary.expiringPointsInMonth,
+    nearestExpiryDate: pointsSummary.nearestExpiryDate,
     orderCount: Number(u.order_count || 0),
     abandonCount: Number(u.abandon_count || 0),
     riskStatus: u.risk_status,
@@ -129,8 +136,9 @@ export default async function handler(req, res) {
         if (!authUser || authUser.role !== 'ADMIN') {
           return res.status(403).json({ success: false, message: '無管理員權限' })
         }
+        await ensureVipTierColumns()
         const { rows } = await query(
-          `SELECT id, name, phone, email, birthday, vip_tier_id, total_spent,
+          `SELECT id, name, phone, email, birthday, vip_tier_id, total_spent, cycle_spent, vip_tier_expires_at,
                   order_count, abandon_count, risk_status, notes, updated_at
            FROM users ORDER BY created_at DESC`
         )
@@ -144,6 +152,8 @@ export default async function handler(req, res) {
             birthday: formatDateOnly(m.birthday),
             vipTierId: m.vip_tier_id,
             totalSpent: Number(m.total_spent || 0),
+            cycleSpent: Number(m.cycle_spent || 0),
+            vipTierExpiresAt: formatDateOnly(m.vip_tier_expires_at),
             orderCount: Number(m.order_count || 0),
             abandonCount: Number(m.abandon_count || 0),
             riskStatus: m.risk_status,
@@ -477,18 +487,48 @@ export default async function handler(req, res) {
         if (authUser.role !== 'ADMIN') {
           return res.status(403).json({ success: false, message: '無管理員權限' })
         }
+        await ensureVipTierColumns()
         const { memberId, name, phone, birthday, vipTierId, riskStatus, notes } = body
-        await query(
-          `UPDATE users
-           SET name = COALESCE($2, name),
-               phone = COALESCE($3, phone),
-               birthday = COALESCE($4, birthday),
-               vip_tier_id = COALESCE($5, vip_tier_id),
-               risk_status = COALESCE($6, risk_status),
-               notes = COALESCE($7, notes)
-           WHERE id = $1`,
-          [memberId, name ?? null, phone ?? null, birthday || null, vipTierId ?? null, riskStatus ?? null, notes ?? null]
-        )
+        let nextStartedAt = undefined
+        let nextExpiresAt = undefined
+        if (vipTierId) {
+          const tRes = await query(`SELECT id, min_spend, maintain_spend, validity_months FROM vip_tiers WHERE id = $1 LIMIT 1`, [vipTierId])
+          const t = tRes.rows[0]
+          if (t && Number(t.min_spend || 0) === 0 && Number(t.maintain_spend || 0) === 0) {
+            nextStartedAt = null
+            nextExpiresAt = null
+          } else {
+            nextStartedAt = new Date()
+            nextExpiresAt = addMonthsToDate(nextStartedAt, Number(t?.validity_months || 12))
+          }
+        }
+        if (nextStartedAt !== undefined) {
+          await query(
+            `UPDATE users
+             SET name = COALESCE($2, name),
+                 phone = COALESCE($3, phone),
+                 birthday = COALESCE($4, birthday),
+                 vip_tier_id = COALESCE($5, vip_tier_id),
+                 vip_tier_started_at = $6,
+                 vip_tier_expires_at = $7,
+                 risk_status = COALESCE($8, risk_status),
+                 notes = COALESCE($9, notes)
+             WHERE id = $1`,
+            [memberId, name ?? null, phone ?? null, birthday || null, vipTierId ?? null, nextStartedAt, nextExpiresAt, riskStatus ?? null, notes ?? null]
+          )
+        } else {
+          await query(
+            `UPDATE users
+             SET name = COALESCE($2, name),
+                 phone = COALESCE($3, phone),
+                 birthday = COALESCE($4, birthday),
+                 vip_tier_id = COALESCE($5, vip_tier_id),
+                 risk_status = COALESCE($6, risk_status),
+                 notes = COALESCE($7, notes)
+             WHERE id = $1`,
+            [memberId, name ?? null, phone ?? null, birthday || null, vipTierId ?? null, riskStatus ?? null, notes ?? null]
+          )
+        }
         await writeAuditLog(pool, {
           operator: authUser.name,
           ip: getClientIp(req),

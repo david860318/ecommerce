@@ -15,6 +15,14 @@
               <span>{{ vipTierInfo.name }}</span>
             </span>
 
+            <span
+              v-if="currentUser.vipTierExpiresAt"
+              class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill px-2.5 py-1 font-monospace"
+              style="font-size: 11px;"
+            >
+              ⏳ 效期至 {{ currentUser.vipTierExpiresAt }}
+            </span>
+
             <span class="badge bg-light text-dark border rounded-pill px-2.5 py-1 font-monospace" style="font-size: 11px;">
               🎂 {{ currentUser.birthday || '尚未填寫生日' }}
             </span>
@@ -43,7 +51,8 @@
         <p class="small text-muted mb-2">{{ vipTierInfo.description }}</p>
 
         <div class="vip-meta-row font-monospace">
-          <span>已結算累積消費：<strong class="text-dark">NT$ {{ (currentUser.totalSpent || 0).toLocaleString() }}</strong></span>
+          <span>本週期累積消費：<strong class="text-dark">NT$ {{ (currentUser.cycleSpent || 0).toLocaleString() }}</strong></span>
+          <span>歷史總消費：<strong class="text-dark">NT$ {{ (currentUser.totalSpent || 0).toLocaleString() }}</strong></span>
         </div>
       </div>
 
@@ -73,8 +82,38 @@
       </div>
     </div>
 
-    <!-- VIP 階級升級進度條 -->
-    <div class="vip-progress-section">
+    <!-- VIP 階級續會維持與升級進度條 -->
+    <div class="vip-progress-section d-flex flex-column gap-3">
+      <!-- 1 年續會維持門檻進度（僅有設定維持門檻的階級顯示） -->
+      <div v-if="vipMaintainProgress.required > 0" class="maintain-box">
+        <div class="vip-progress-header">
+          <div class="small text-dark">
+            <span class="fw-bold">本年度續會維持：</span>
+            <span v-if="vipMaintainProgress.isMet" class="text-success fw-bold">
+              ✓ 已達成維持資格（NT$ {{ vipMaintainProgress.cycleSpent.toLocaleString() }} / NT$ {{ vipMaintainProgress.required.toLocaleString() }}）
+            </span>
+            <span v-else>
+              還差 <strong class="font-monospace text-danger">NT$ {{ vipMaintainProgress.amountNeeded.toLocaleString() }}</strong>
+              即可維持【{{ vipTierInfo.name }}】
+            </span>
+          </div>
+          <div class="font-monospace text-muted" style="font-size: 11px;">
+            {{ vipMaintainProgress.isMet ? '到期將自動延續 1 年' : '未達標將於到期日降一階並歸零週期消費' }}
+          </div>
+        </div>
+        <div class="progress bg-white border mt-2" style="height: 8px; border-radius: 999px;">
+          <div
+            class="progress-bar"
+            :class="vipMaintainProgress.isMet ? 'bg-success' : 'bg-warning'"
+            role="progressbar"
+            :style="{ width: vipMaintainProgress.percentage + '%' }"
+            :aria-valuenow="vipMaintainProgress.percentage"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          ></div>
+        </div>
+      </div>
+
       <div v-if="vipUpgradeProgress.nextTier" class="d-flex flex-column gap-2">
         <div class="vip-progress-header">
           <div class="text-dark small">
@@ -161,8 +200,25 @@ const vipTierInfo = computed(() => {
   }
 })
 
+const vipMaintainProgress = computed(() => {
+  const required = Math.max(0, Number(vipTierInfo.value.maintainSpend || 0))
+  const cycleSpent = Math.max(0, Number(currentUser.value.cycleSpent || 0))
+  if (required <= 0) {
+    return { required: 0, cycleSpent, amountNeeded: 0, percentage: 100, isMet: true }
+  }
+  const amountNeeded = Math.max(0, required - cycleSpent)
+  const percentage = Math.min(100, Math.round((cycleSpent / required) * 100))
+  return {
+    required,
+    cycleSpent,
+    amountNeeded,
+    percentage,
+    isMet: cycleSpent >= required
+  }
+})
+
 const vipUpgradeProgress = computed(() => {
-  const spent = Number(currentUser.value.totalSpent || 0)
+  const spent = Number(currentUser.value.cycleSpent || 0)
   const tiers = [...(marketingStore.vipTiers || [])].sort((a, b) => a.minSpend - b.minSpend)
 
   const currentIndex = tiers.findIndex(t => t.id === vipTierInfo.value.id)
@@ -323,6 +379,13 @@ const vipUpgradeProgress = computed(() => {
 .points-unit {
   font-size: 13px;
   font-weight: 400;
+}
+
+.maintain-box {
+  background-color: #faf8f5;
+  border: 1px solid #e8e2da;
+  border-radius: 12px;
+  padding: 12px 14px;
 }
 
 .vip-progress-section {

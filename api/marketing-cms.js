@@ -1,4 +1,4 @@
-import { query, withTransaction, verifyAuth, getClientIp, writeAuditLog, ensureStoreSettingsTable, getStoreSettings } from './_lib/db.js'
+import { query, withTransaction, verifyAuth, getClientIp, writeAuditLog, ensureStoreSettingsTable, getStoreSettings, ensureVipTierColumns } from './_lib/db.js'
 
 function buildCategoryTree(rows) {
   const primaries = rows.filter(r => r.level === 1)
@@ -23,6 +23,7 @@ export default async function handler(req, res) {
 
     // GET：一次載入所有前台/後台行銷與 CMS 設定
     if (req.method === 'GET') {
+      await ensureVipTierColumns()
       const [bannersRes, catsRes, tiersRes, couponsRes, rulesRes, storeSettings] = await Promise.all([
         query(`SELECT * FROM cms_banners ORDER BY sort_order ASC, id ASC`),
         query(`SELECT * FROM categories WHERE is_active = TRUE ORDER BY level ASC, sort_order ASC, id ASC`),
@@ -53,6 +54,8 @@ export default async function handler(req, res) {
           id: t.id,
           name: t.name,
           minSpend: Number(t.min_spend),
+          maintainSpend: Number(t.maintain_spend || 0),
+          validityMonths: Number(t.validity_months || 12),
           discountRate: Number(t.discount_rate),
           pointsEarnRate: Number(t.points_earn_rate),
           badgeColor: t.badge_color,
@@ -142,16 +145,20 @@ export default async function handler(req, res) {
     // VIP 階級 CRUD
     if (resource === 'vip-tier') {
       if (req.method === 'POST' || req.method === 'PUT') {
+        await ensureVipTierColumns()
         const t = req.body
         const id = (t.id || 'TIER_' + Date.now()).trim().toUpperCase()
+        const maintainSpend = Math.max(0, Math.round(Number(t.maintainSpend || 0)))
+        const validityMonths = Math.max(1, Math.round(Number(t.validityMonths || 12)))
         await query(
-          `INSERT INTO vip_tiers (id, name, min_spend, discount_rate, points_earn_rate, badge_color, description)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO vip_tiers (id, name, min_spend, maintain_spend, validity_months, discount_rate, points_earn_rate, badge_color, description)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (id) DO UPDATE
            SET name = EXCLUDED.name, min_spend = EXCLUDED.min_spend,
+               maintain_spend = EXCLUDED.maintain_spend, validity_months = EXCLUDED.validity_months,
                discount_rate = EXCLUDED.discount_rate, points_earn_rate = EXCLUDED.points_earn_rate,
                badge_color = EXCLUDED.badge_color, description = EXCLUDED.description`,
-          [id, t.name, Number(t.minSpend || 0), Number(t.discountRate || 1), Number(t.pointsEarnRate || 1), t.badgeColor || 'bg-secondary-subtle text-secondary', t.description || '']
+          [id, t.name, Number(t.minSpend || 0), maintainSpend, validityMonths, Number(t.discountRate || 1), Number(t.pointsEarnRate ?? 100), t.badgeColor || 'bg-secondary-subtle text-secondary', t.description || '']
         )
         return res.status(200).json({ success: true })
       }
