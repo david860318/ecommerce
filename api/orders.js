@@ -17,6 +17,14 @@ function formatTaipeiDateTime(val) {
   return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}`
 }
 
+function isOrderOwnedByUser(ord, authUser) {
+  if (!ord || !authUser) return false
+  if (authUser.role === 'ADMIN') return true
+  if (ord.user_id && String(ord.user_id) === String(authUser.id)) return true
+  if (ord.email && authUser.email && String(ord.email).toLowerCase() === String(authUser.email).toLowerCase()) return true
+  return false
+}
+
 export default async function handler(req, res) {
   try {
     const authUser = verifyAuth(req)
@@ -136,8 +144,10 @@ export default async function handler(req, res) {
 
       if (action === 'request-cancel') {
         const { reason = '顧客申請取消' } = req.body
-        const { rows } = await query(`SELECT status FROM orders WHERE order_id = $1`, [orderId])
-        if (!rows[0] || !['待出貨', '處理中', '已付款'].includes(rows[0].status)) {
+        const { rows } = await query(`SELECT status, user_id, email FROM orders WHERE order_id = $1`, [orderId])
+        if (!rows[0]) return res.status(404).json({ success: false, message: '找不到該筆訂單' })
+        if (!isOrderOwnedByUser(rows[0], authUser)) return res.status(403).json({ success: false, message: '無權操作此訂單' })
+        if (!['待出貨', '處理中', '已付款'].includes(rows[0].status)) {
           return res.status(400).json({ success: false, message: '此訂單無法直接申請取消' })
         }
         await query(
@@ -362,6 +372,7 @@ export default async function handler(req, res) {
           const ordRes = await client.query(`SELECT * FROM orders WHERE order_id = $1 FOR UPDATE`, [orderId])
           const ord = ordRes.rows[0]
           if (!ord) throw new Error('找不到該筆訂單')
+          if (!isOrderOwnedByUser(ord, authUser)) throw new Error('無權操作此訂單')
 
           let earnedPoints = Number(ord.earned_points || 0)
           let upgradedTier = null
@@ -453,6 +464,9 @@ export default async function handler(req, res) {
         const { reasonType, detailReason, images = [] } = req.body
         const retId = 'RET-' + Date.now().toString().slice(-6)
         await withTransaction(async (client) => {
+          const ordRes = await client.query(`SELECT user_id, email FROM orders WHERE order_id = $1 FOR UPDATE`, [orderId])
+          if (!ordRes.rows[0]) throw new Error('找不到該筆訂單')
+          if (!isOrderOwnedByUser(ordRes.rows[0], authUser)) throw new Error('無權操作此訂單')
           await client.query(`UPDATE orders SET status = '退貨審核中' WHERE order_id = $1`, [orderId])
           await client.query(
             `INSERT INTO order_returns (id, order_id, user_id, reason_type, detail_reason, images_json)

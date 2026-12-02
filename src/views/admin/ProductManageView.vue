@@ -876,9 +876,16 @@ const isProductPublished = (prod) => {
   return prod.isPublished !== false && getTotalStock(prod) > 0
 }
 
-const toggleProductPublishStatus = (prod) => {
+const toggleProductPublishStatus = async (prod) => {
   if (isProductPublished(prod)) {
     prod.isPublished = false
+    try {
+      await productStore.saveProduct(prod, true)
+    } catch (err) {
+      prod.isPublished = true
+      showToast(err?.message || '更新商品狀態失敗', 'error', '更新失敗')
+      return
+    }
     if (adminStore.addAuditLog) {
       adminStore.addAuditLog('手動下架商品', `商品【${prod.name}】已下架隱藏（保留資料與庫存）`)
     }
@@ -893,6 +900,13 @@ const toggleProductPublishStatus = (prod) => {
       return
     }
     prod.isPublished = true
+    try {
+      await productStore.saveProduct(prod, true)
+    } catch (err) {
+      prod.isPublished = false
+      showToast(err?.message || '更新商品狀態失敗', 'error', '更新失敗')
+      return
+    }
     if (adminStore.addAuditLog) {
       adminStore.addAuditLog('重新上架商品', `商品【${prod.name}】已重新恢復上架販售`)
     }
@@ -912,12 +926,15 @@ const deleteProductPermanently = async (prod) => {
   )
   if (!confirmed) return
 
-  const idx = productStore.products.findIndex(p => p.id === prod.id)
-  if (idx > -1) productStore.products.splice(idx, 1)
-  if (adminStore.addAuditLog) {
-    adminStore.addAuditLog('永久刪除商品', `刪除商品【${prod.name}】`)
+  try {
+    await productStore.deleteProduct(prod.id)
+    if (adminStore.addAuditLog) {
+      adminStore.addAuditLog('永久刪除商品', `刪除商品【${prod.name}】`)
+    }
+    showToast(`已永久刪除商品【${prod.name}】。`, 'success', '已刪除商品')
+  } catch (err) {
+    showToast(err?.message || '刪除商品失敗', 'error', '刪除失敗')
   }
-  showToast(`已永久刪除商品【${prod.name}】。`, 'success', '已刪除商品')
 }
 
 const safeGetSubItems = (categoryName) => {
@@ -1152,7 +1169,7 @@ const addEditSkuRow = () => {
   })
 }
 
-const saveEditedProduct = () => {
+const saveEditedProduct = async () => {
   const target = productStore.products.find(p => p.id === editForm.id)
   if (!target) return
 
@@ -1179,6 +1196,13 @@ const saveEditedProduct = () => {
 
   const newTotal = (target.skus || []).reduce((sum, s) => sum + (Number(s.stock) || 0), 0)
   target.isPublished = newTotal > 0 ? Boolean(editForm.isPublished) : false
+
+  try {
+    await productStore.saveProduct(target, true)
+  } catch (err) {
+    showToast(err?.message || '儲存商品失敗', 'error', '儲存失敗')
+    return
+  }
 
   if (adminStore.addAuditLog) {
     adminStore.addAuditLog(
@@ -1266,7 +1290,7 @@ const addNewSkuRow = () => {
   })
 }
 
-const createNewProduct = () => {
+const createNewProduct = async () => {
   const defaultImg = 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=800&q=80'
   const coverImg = newForm.images[0] || defaultImg
   const gallery = newForm.images.length > 0 ? [...newForm.images] : [defaultImg]
@@ -1281,8 +1305,7 @@ const createNewProduct = () => {
 
   const totalStock = cleanSkus.reduce((sum, s) => sum + s.stock, 0)
 
-  productStore.products.unshift({
-    id: Date.now(),
+  const newProdPayload = {
     name: newForm.name.trim(),
     isPublished: totalStock > 0,
     category: newForm.category,
@@ -1296,7 +1319,13 @@ const createNewProduct = () => {
     description: newForm.description.trim(),
     salesCount: 0,
     skus: cleanSkus
-  })
+  }
+  try {
+    await productStore.saveProduct(newProdPayload, false)
+  } catch (err) {
+    showToast(err?.message || '新增商品失敗', 'error', '建立失敗')
+    return
+  }
 
   if (adminStore.addAuditLog) {
     adminStore.addAuditLog(

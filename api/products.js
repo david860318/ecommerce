@@ -70,6 +70,7 @@ export default async function handler(req, res) {
     // POST：新增商品評價 或 管理員新增商品
     if (req.method === 'POST') {
       if (action === 'add-review') {
+        if (!authUser) return res.status(401).json({ success: false, message: '請先登入會員再發表評價' })
         const { orderId, productId, userName, rating, content, images = [] } = req.body
         const revId = 'REV-' + Date.now().toString().slice(-6)
         await withTransaction(async (client) => {

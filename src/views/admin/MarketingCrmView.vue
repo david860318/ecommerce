@@ -1027,21 +1027,14 @@ const openNewCouponModal = () => {
   showCouponModal.value = true
 }
 
-const createNewCoupon = () => {
-  marketingStore.couponTemplates.unshift({
-    id: 'CPN-' + Date.now(),
-    code: newCouponForm.code.trim().toUpperCase(),
-    title: newCouponForm.title,
-    type: newCouponForm.type,
-    value: newCouponForm.value,
-    maxDiscount: newCouponForm.type === 'PERCENT' ? (Number(newCouponForm.maxDiscount) || 0) : 0,
-    minSpend: newCouponForm.minSpend,
-    expiryDate: newCouponForm.expiryDate,
-    isActive: true,
-    description: `${newCouponForm.title} 專屬優惠`
-  })
-  showToast('新優惠券已建立！', 'success', '優惠券建立成功')
-  showCouponModal.value = false
+const createNewCoupon = async () => {
+  try {
+    await marketingStore.addCouponTemplate(newCouponForm)
+    showToast('新優惠券已建立並儲存至資料庫！', 'success', '優惠券建立成功')
+    showCouponModal.value = false
+  } catch (err) {
+    showToast(err?.message || '建立優惠券失敗', 'error', '建立失敗')
+  }
 }
 
 // ==================== 4. 會員名冊、查看歷史訂單(可收合)與整合編輯 ====================

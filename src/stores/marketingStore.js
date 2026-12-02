@@ -101,6 +101,27 @@ export const useMarketingStore = defineStore('marketing', () => {
     return items
   }
 
+  const addCouponTemplate = async (couponForm) => {
+    const payload = {
+      id: 'CPN-' + Date.now().toString().slice(-5),
+      code: String(couponForm.code || '').trim().toUpperCase(),
+      title: String(couponForm.title || '').trim(),
+      type: couponForm.type || 'FIXED',
+      value: Number(couponForm.value || 0),
+      maxDiscount: couponForm.type === 'PERCENT' ? (Number(couponForm.maxDiscount) || 0) : 0,
+      minSpend: Number(couponForm.minSpend || 0),
+      expiryDate: couponForm.expiryDate,
+      isActive: true,
+      description: `${couponForm.title} 專屬優惠`
+    }
+    couponTemplates.value.unshift(payload)
+    await apiRequest('/api/marketing-cms', {
+      method: 'POST',
+      body: JSON.stringify({ resource: 'coupon', ...payload })
+    })
+    return payload
+  }
+
   // VIP 階級 CRUD
   const addVipTier = (newTier) => {
     const cleanId = (newTier.id || 'TIER_' + Date.now()).trim().toUpperCase()
@@ -252,6 +273,7 @@ export const useMarketingStore = defineStore('marketing', () => {
     fetchMarketingConfig,
     saveStoreSettings,
     getSubItemsByCategory,
+    addCouponTemplate,
     addVipTier,
     saveVipTier,
     removeVipTier,
