@@ -71,9 +71,8 @@ const syncAuthenticatedData = async () => {
   if (hasSyncedAuthData) return
   hasSyncedAuthData = true
 
-  await cartStore.fetchCart()
-
   const backgroundTasks = [
+    cartStore.fetchCart(),
     adminStore.fetchOrders(),
     chatStore.fetchThreads()
   ]

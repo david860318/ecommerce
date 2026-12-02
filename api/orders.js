@@ -1,4 +1,4 @@
-import { pool, query, withTransaction, verifyAuth, getClientIp, writeAuditLog, grantUserPoints, syncUserVipTierCycle, addMonthsToDate } from './_lib/db.js'
+import { pool, query, withTransaction, verifyAuth, getClientIp, writeAuditLog, grantUserPoints, resolveVipTierCycleState, addMonthsToDate, ensureVipTierColumns, ensurePointTransactionsTable } from './_lib/db.js'
 
 function formatTaipeiDateTime(val) {
   if (!val) return ''
@@ -285,9 +285,9 @@ export default async function handler(req, res) {
               : await client.query(`SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE`, [ord.email])
             const u = userRes.rows[0]
             if (u) {
-              const synced = await syncUserVipTierCycle(client, u.id)
               const tiersRes = await client.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
               const tiers = tiersRes.rows
+              const synced = resolveVipTierCycleState(u, tiers)
               const currentTier = tiers.find(t => t.id === synced.vipTierId) || tiers[0]
               earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier?.points_earn_rate ?? 100)) / 100))
               const newTotalSpent = Number(u.total_spent || 0) + Number(ord.total_amount)
@@ -356,6 +356,8 @@ export default async function handler(req, res) {
       }
 
       if (action === 'complete') {
+        await ensureVipTierColumns()
+        await ensurePointTransactionsTable()
         const result = await withTransaction(async (client) => {
           const ordRes = await client.query(`SELECT * FROM orders WHERE order_id = $1 FOR UPDATE`, [orderId])
           const ord = ordRes.rows[0]
@@ -364,15 +366,22 @@ export default async function handler(req, res) {
           let earnedPoints = Number(ord.earned_points || 0)
           let upgradedTier = null
 
-          if (!ord.rewards_settled && (ord.user_id || ord.email)) {
-            const userRes = ord.user_id
+          let updatedUserSummary = null
+          if (!ord.rewards_settled && (ord.user_id || ord.email || authUser?.id)) {
+            let userRes = ord.user_id
               ? await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [ord.user_id])
-              : await client.query(`SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE`, [ord.email])
+              : { rows: [] }
+            if (!userRes.rows[0] && ord.email) {
+              userRes = await client.query(`SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE`, [ord.email])
+            }
+            if (!userRes.rows[0] && authUser?.id && authUser.role !== 'ADMIN') {
+              userRes = await client.query(`SELECT * FROM users WHERE id = $1 FOR UPDATE`, [authUser.id])
+            }
             const u = userRes.rows[0]
             if (u) {
-              const synced = await syncUserVipTierCycle(client, u.id)
               const tiersRes = await client.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
               const tiers = tiersRes.rows
+              const synced = resolveVipTierCycleState(u, tiers)
 
               const currentTier = tiers.find(t => t.id === synced.vipTierId) || tiers[0]
               earnedPoints = Math.max(1, Math.floor((Number(ord.total_amount) * Number(currentTier?.points_earn_rate ?? 100)) / 100))
@@ -407,6 +416,14 @@ export default async function handler(req, res) {
                 [u.id, newTotalSpent, newCycleSpent, earnedPoints, nextTierId, nextStartedAt, nextExpiresAt]
               )
               await grantUserPoints(client, { userId: u.id, orderId, points: earnedPoints })
+              updatedUserSummary = {
+                id: u.id,
+                totalSpent: newTotalSpent,
+                cycleSpent: newCycleSpent,
+                points: Number(u.points || 0) + earnedPoints,
+                vipTierId: nextTierId,
+                vipTierExpiresAt: nextExpiresAt ? nextExpiresAt.toISOString().slice(0, 10) : ''
+              }
             }
           }
 
@@ -426,7 +443,7 @@ export default async function handler(req, res) {
             action: '完成訂單與點數結算',
             detail: `訂單 #${orderId} 已完成，入帳 ${earnedPoints} 點紅利`
           })
-          return { earnedPoints, upgradedTier }
+          return { earnedPoints, upgradedTier, updatedUserSummary }
         })
 
         return res.status(200).json({ success: true, ...result })

@@ -1,22 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
-import ProductDetailView from '../views/ProductDetailView.vue'
-import CheckoutView from '../views/CheckoutView.vue'
-import ProfileView from '../views/ProfileView.vue'
-import AdminLayout from '../views/admin/AdminLayout.vue'
-import DashboardView from '../views/admin/DashboardView.vue'
-import ProductManageView from '../views/admin/ProductManageView.vue'
-import OrderManageView from '../views/admin/OrderManageView.vue'
-import MarketingCrmView from '../views/admin/MarketingCrmView.vue'
-import PromotionSettingsView from '../views/admin/PromotionSettingsView.vue'
-import CmsLayoutView from '../views/admin/CmsLayoutView.vue'
-import AuditLogView from '../views/admin/AuditLogView.vue'
-import OrderSuccessView from '../views/OrderSuccessView.vue'
-import CategoryView from '../views/CategoryView.vue'
 import { useAuthStore } from '../stores/authStore'
-import CustomerServiceView from '../views/admin/CustomerServiceView.vue'
 import { showToast } from '../composables/useToast'
-import PolicyView from '../views/PolicyView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -29,51 +14,51 @@ export const router = createRouter({
     {
       path: '/category/:category?',
       name: 'Category',
-      component: CategoryView
+      component: () => import('../views/CategoryView.vue')
     },
     {
       path: '/product/:id',
       name: 'product-detail',
-      component: ProductDetailView
+      component: () => import('../views/ProductDetailView.vue')
     },
     {
       path: '/checkout',
       name: 'checkout',
-      component: CheckoutView
+      component: () => import('../views/CheckoutView.vue')
     },
     {
       path: '/order-success',
       name: 'order-success',
-      component: OrderSuccessView
+      component: () => import('../views/OrderSuccessView.vue')
     },
     {
       path: '/profile',
       name: 'profile',
-      component: ProfileView
+      component: () => import('../views/ProfileView.vue')
     },
     {
       path: '/admin',
-      component: AdminLayout,
+      component: () => import('../views/admin/AdminLayout.vue'),
       meta: { requiresAdmin: true },
       children: [
-        { path: '', name: 'admin-dashboard', component: DashboardView },
-        { path: 'products', name: 'admin-products', component: ProductManageView },
-        { path: 'orders', name: 'admin-orders', component: OrderManageView },
-        { path: 'marketing', name: 'admin-marketing', component: MarketingCrmView },
-        { path: 'settings', name: 'admin-settings', component: PromotionSettingsView },
-        { path: 'cms', name: 'admin-cms', component: CmsLayoutView },
-        { path: 'cs', name: 'admin-cs', component: CustomerServiceView },
-        { path: 'logs', name: 'admin-logs', component: AuditLogView }
+        { path: '', name: 'admin-dashboard', component: () => import('../views/admin/DashboardView.vue') },
+        { path: 'products', name: 'admin-products', component: () => import('../views/admin/ProductManageView.vue') },
+        { path: 'orders', name: 'admin-orders', component: () => import('../views/admin/OrderManageView.vue') },
+        { path: 'marketing', name: 'admin-marketing', component: () => import('../views/admin/MarketingCrmView.vue') },
+        { path: 'settings', name: 'admin-settings', component: () => import('../views/admin/PromotionSettingsView.vue') },
+        { path: 'cms', name: 'admin-cms', component: () => import('../views/admin/CmsLayoutView.vue') },
+        { path: 'cs', name: 'admin-cs', component: () => import('../views/admin/CustomerServiceView.vue') },
+        { path: 'logs', name: 'admin-logs', component: () => import('../views/admin/AuditLogView.vue') }
       ]
-    },
-    {
-      path: '/:pathMatch(.*)*',
-      redirect: '/'
     },
     {
       path: '/policy/:tab?',
       name: 'policy',
-      component: PolicyView
+      component: () => import('../views/PolicyView.vue')
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/'
     }
   ],
   scrollBehavior() {

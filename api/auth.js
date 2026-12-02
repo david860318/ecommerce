@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs'
-import { pool, query, withTransaction, signToken, verifyAuth, getClientIp, writeAuditLog, syncAndGetUserPointsSummary, ensureVipTierColumns, syncUserVipTierCycle, addMonthsToDate } from './_lib/db.js'
+import { pool, query, withTransaction, signToken, verifyAuth, getClientIp, writeAuditLog, syncAndGetUserPointsSummary, ensureVipTierColumns, syncUserVipTierCycle, resolveVipTierCycleState, addMonthsToDate } from './_lib/db.js'
 
 function handleCors(req, res) {
   const origin = req.headers?.origin || '*'
@@ -39,14 +39,15 @@ function normalizePhone(val) {
 }
 
 async function loadFullUserProfile(userId) {
-  await syncUserVipTierCycle(pool, userId)
-  const [userRes, relatedRes] = await Promise.all([
+  await ensureVipTierColumns()
+  const [userRes, tiersRes, relatedRes] = await Promise.all([
     query(
       `SELECT id, name, email, phone, birthday, avatar, role, vip_tier_id,
               total_spent, cycle_spent, vip_tier_started_at, vip_tier_expires_at, points, order_count, abandon_count, risk_status, notes
        FROM users WHERE id = $1 LIMIT 1`,
       [userId]
     ),
+    query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`),
     query(
       `SELECT
          COALESCE((
@@ -68,11 +69,33 @@ async function loadFullUserProfile(userId) {
   const u = userRes.rows?.[0]
   if (!u) return null
 
+  const vipResolved = resolveVipTierCycleState(u, tiersRes.rows)
+  const pointsPromise = syncAndGetUserPointsSummary(pool, u.id, u.points)
+  if (vipResolved.dirty) {
+    await Promise.all([
+      query(
+        `UPDATE users
+         SET vip_tier_id = $2,
+             cycle_spent = $3,
+             vip_tier_started_at = $4,
+             vip_tier_expires_at = $5
+         WHERE id = $1`,
+        [u.id, vipResolved.vipTierId, vipResolved.cycleSpent, vipResolved.vipTierStartedAt, vipResolved.vipTierExpiresAt]
+      ),
+      pointsPromise
+    ])
+  }
+  const pointsSummary = await pointsPromise
+
+  u.vip_tier_id = vipResolved.vipTierId
+  u.cycle_spent = vipResolved.cycleSpent
+  u.vip_tier_started_at = vipResolved.vipTierStartedAt
+  u.vip_tier_expires_at = vipResolved.vipTierExpiresAt
+
   const rel = relatedRes.rows?.[0] || { addresses: [], coupons: [], wishlist: [] }
   const addresses = Array.isArray(rel.addresses) ? rel.addresses : []
   const coupons = Array.isArray(rel.coupons) ? rel.coupons : []
   const wishlist = Array.isArray(rel.wishlist) ? rel.wishlist : []
-  const pointsSummary = await syncAndGetUserPointsSummary(pool, u.id, u.points)
 
   return {
     id: u.id,

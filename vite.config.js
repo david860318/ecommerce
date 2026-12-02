@@ -58,7 +58,8 @@ function localVercelApiPlugin() {
             return res
           }
 
-          const mod = await import(`${pathToFileURL(filePath).href}?t=${Date.now()}`)
+          const mtime = fs.statSync(filePath).mtimeMs
+          const mod = await import(`${pathToFileURL(filePath).href}?v=${mtime}`)
           const handler = mod.default
           if (typeof handler !== 'function') {
             return res.status(500).json({ success: false, message: `API ${apiName}.js 缺少 default export` })

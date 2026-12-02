@@ -4,7 +4,7 @@ import { apiRequest, getAuthToken } from '../services/apiClient'
 import { useAuthStore } from './authStore'
 
 const READ_STORAGE_KEY = 'md_select_cs_customer_read_v1'
-const POLL_INTERVAL_MS = 3500
+const POLL_INTERVAL_MS = 15000
 
 function loadReadMap() {
   try {
@@ -99,6 +99,7 @@ export const useChatStore = defineStore('chat', () => {
 
   const fetchThreads = async () => {
     const authStore = useAuthStore()
+    if (typeof document !== 'undefined' && document.hidden) return
     if (!getAuthToken() || !authStore.isLoggedIn || !authStore.user?.id) {
       resetChatState()
       return

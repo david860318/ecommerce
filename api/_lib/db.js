@@ -6,7 +6,7 @@ const globalForPg = globalThis
 
 export const pool =
   globalForPg.__mdPgPool ||
-  new Pool({
+  (globalForPg.__mdPgPool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: process.env.DATABASE_URL?.includes('localhost')
       ? false
@@ -15,7 +15,9 @@ export const pool =
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 20000,
     keepAlive: true
-  })
+  }))
+
+const ensureCache = globalForPg.__mdEnsureCache || (globalForPg.__mdEnsureCache = {})
 
 const JWT_SECRET = process.env.JWT_SECRET || 'md-select-dev-secret-change-in-prod'
 const SESSION_TTL = '15m'
@@ -74,6 +76,7 @@ export async function writeAuditLog(executor, { operator = '系統自動', ip = 
 }
 
 export async function ensureStoreSettingsTable(executor = pool) {
+  if (ensureCache.storeSettings) return
   await executor.query(`
     CREATE TABLE IF NOT EXISTS store_settings (
       id INTEGER PRIMARY KEY DEFAULT 1,
@@ -89,6 +92,7 @@ export async function ensureStoreSettingsTable(executor = pool) {
     VALUES (1, TRUE, 1500, 50, NULL)
     ON CONFLICT (id) DO NOTHING
   `)
+  ensureCache.storeSettings = true
 }
 
 export async function getStoreSettings(executor = pool) {
@@ -107,12 +111,14 @@ export async function getStoreSettings(executor = pool) {
 
 
 export async function ensureProductsSeasonColumn(executor = pool) {
+  if (ensureCache.productsSeason) return
   try {
     await executor.query(`
       ALTER TABLE products
       ADD COLUMN IF NOT EXISTS season_type VARCHAR(30) DEFAULT 'NEW',
       ADD COLUMN IF NOT EXISTS original_price INTEGER DEFAULT NULL
     `)
+    ensureCache.productsSeason = true
   } catch (err) {
     console.warn('[db] ensureProductsSeasonColumn skipped:', err.message)
   }
@@ -120,6 +126,7 @@ export async function ensureProductsSeasonColumn(executor = pool) {
 
 
 export async function ensurePointTransactionsTable(executor = pool) {
+  if (ensureCache.pointTx) return
   await executor.query(`
     CREATE TABLE IF NOT EXISTS point_transactions (
       id SERIAL PRIMARY KEY,
@@ -135,6 +142,7 @@ export async function ensurePointTransactionsTable(executor = pool) {
     CREATE INDEX IF NOT EXISTS idx_point_tx_user_exp
     ON point_transactions (user_id, expires_at)
   `)
+  ensureCache.pointTx = true
 }
 
 export async function grantUserPoints(executor, { userId, orderId = null, points }) {
@@ -180,38 +188,36 @@ export async function syncAndGetUserPointsSummary(executor, userId, fallbackUser
   }
   await ensurePointTransactionsTable(executor)
 
-  const countRes = await executor.query(
-    `SELECT COUNT(*)::int AS cnt FROM point_transactions WHERE user_id = $1`,
+  const legacyPts = Math.max(0, Math.floor(Number(fallbackUserPoints || 0)))
+
+  // 單次查詢同時統計總筆數、將過期點數狀態歸納、並計算有效與即將到期點數
+  const sumRes = await executor.query(
+    `WITH expired AS (
+       UPDATE point_transactions
+       SET remaining_points = 0
+       WHERE user_id = $1 AND remaining_points > 0 AND expires_at <= NOW()
+       RETURNING id
+     )
+     SELECT
+       COUNT(*)::int AS total_cnt,
+       COALESCE(SUM(remaining_points) FILTER (WHERE remaining_points > 0 AND expires_at > NOW()), 0)::int AS active_points,
+       COALESCE(SUM(remaining_points) FILTER (WHERE remaining_points > 0 AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 month'), 0)::int AS expiring_soon_points,
+       MIN(expires_at) FILTER (WHERE remaining_points > 0 AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 month') AS nearest_expiry_at
+     FROM point_transactions
+     WHERE user_id = $1`,
     [userId]
   )
-  const legacyPts = Math.max(0, Math.floor(Number(fallbackUserPoints || 0)))
-  if ((countRes.rows[0]?.cnt || 0) === 0 && legacyPts > 0) {
+
+  const row = sumRes.rows[0] || {}
+  if (Number(row.total_cnt || 0) === 0 && legacyPts > 0) {
     await executor.query(
       `INSERT INTO point_transactions (user_id, order_id, points, remaining_points, expires_at)
        VALUES ($1, 'LEGACY_INIT', $2, $2, NOW() + INTERVAL '1 year')`,
       [userId, legacyPts]
     )
+    return { activePoints: legacyPts, expiringPointsInMonth: 0, nearestExpiryDate: '' }
   }
 
-  // 將已過期點數歸零
-  await executor.query(
-    `UPDATE point_transactions
-     SET remaining_points = 0
-     WHERE user_id = $1 AND remaining_points > 0 AND expires_at <= NOW()`,
-    [userId]
-  )
-
-  const sumRes = await executor.query(
-    `SELECT
-       COALESCE(SUM(remaining_points) FILTER (WHERE expires_at > NOW()), 0)::int AS active_points,
-       COALESCE(SUM(remaining_points) FILTER (WHERE expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 month'), 0)::int AS expiring_soon_points,
-       MIN(expires_at) FILTER (WHERE expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 month') AS nearest_expiry_at
-     FROM point_transactions
-     WHERE user_id = $1 AND remaining_points > 0`,
-    [userId]
-  )
-
-  const row = sumRes.rows[0] || {}
   const activePoints = Number(row.active_points || 0)
   const expiringPointsInMonth = Number(row.expiring_soon_points || 0)
   const nearestExpiryDate = row.nearest_expiry_at
@@ -233,6 +239,7 @@ export function getCleanLinePaySite() {
 
 
 export async function ensureVipTierColumns(executor = pool) {
+  if (ensureCache.vipCols) return
   try {
     await executor.query(`
       ALTER TABLE vip_tiers
@@ -245,6 +252,7 @@ export async function ensureVipTierColumns(executor = pool) {
       ADD COLUMN IF NOT EXISTS vip_tier_started_at TIMESTAMPTZ DEFAULT NULL,
       ADD COLUMN IF NOT EXISTS vip_tier_expires_at TIMESTAMPTZ DEFAULT NULL
     `)
+    ensureCache.vipCols = true
   } catch (err) {
     console.warn('[db] ensureVipTierColumns skipped:', err.message)
   }
@@ -256,25 +264,15 @@ export function addMonthsToDate(date, months) {
   return d
 }
 
-export async function syncUserVipTierCycle(executor, userId) {
-  await ensureVipTierColumns(executor)
-  if (!userId) {
-    return { vipTierId: 'GENERAL', cycleSpent: 0, vipTierStartedAt: null, vipTierExpiresAt: null }
-  }
-
-  const [userRes, tiersRes] = await Promise.all([
-    executor.query(
-      `SELECT id, vip_tier_id, total_spent, cycle_spent, vip_tier_started_at, vip_tier_expires_at
-       FROM users WHERE id = $1 LIMIT 1`,
-      [userId]
-    ),
-    executor.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
-  ])
-
-  const u = userRes.rows[0]
-  const tiers = tiersRes.rows
-  if (!u || tiers.length === 0) {
-    return { vipTierId: u?.vip_tier_id || 'GENERAL', cycleSpent: Number(u?.cycle_spent || 0), vipTierStartedAt: null, vipTierExpiresAt: null }
+export function resolveVipTierCycleState(u, tiers) {
+  if (!u || !Array.isArray(tiers) || tiers.length === 0) {
+    return {
+      vipTierId: u?.vip_tier_id || 'GENERAL',
+      cycleSpent: Number(u?.cycle_spent || 0),
+      vipTierStartedAt: u?.vip_tier_started_at ? new Date(u.vip_tier_started_at) : null,
+      vipTierExpiresAt: u?.vip_tier_expires_at ? new Date(u.vip_tier_expires_at) : null,
+      dirty: false
+    }
   }
 
   let currentIdx = tiers.findIndex(t => t.id === u.vip_tier_id)
@@ -286,7 +284,6 @@ export async function syncUserVipTierCycle(executor, userId) {
   let dirty = false
   const now = new Date()
 
-  // 既有 VIP 會員若尚未記錄效期，補齊起始日與 1 年效期
   if (currentIdx > 0 && !expiresAt) {
     const months = Math.max(1, Number(tiers[currentIdx].validity_months || 12))
     startedAt = startedAt || now
@@ -294,14 +291,12 @@ export async function syncUserVipTierCycle(executor, userId) {
     dirty = true
   }
 
-  // 基礎一般會員若無維持門檻則不設到期日
   if (currentIdx === 0 && Number(tiers[0].maintain_spend || 0) === 0 && expiresAt) {
     startedAt = null
     expiresAt = null
     dirty = true
   }
 
-  // 檢查是否已過期：已達維持門檻則續會並歸零週期消費；未達標則只降一階並歸零週期消費
   while (currentIdx > 0 && expiresAt && expiresAt.getTime() <= now.getTime()) {
     const tier = tiers[currentIdx]
     const maintainSpend = Math.max(0, Number(tier.maintain_spend || 0))
@@ -326,8 +321,31 @@ export async function syncUserVipTierCycle(executor, userId) {
     dirty = true
   }
 
-  const nextTierId = tiers[currentIdx].id
-  if (dirty) {
+  return {
+    vipTierId: tiers[currentIdx].id,
+    cycleSpent,
+    vipTierStartedAt: startedAt,
+    vipTierExpiresAt: expiresAt,
+    dirty
+  }
+}
+
+export async function syncUserVipTierCycle(executor, userId) {
+  await ensureVipTierColumns(executor)
+  if (!userId) {
+    return { vipTierId: 'GENERAL', cycleSpent: 0, vipTierStartedAt: null, vipTierExpiresAt: null }
+  }
+
+  const userRes = await executor.query(
+    `SELECT id, vip_tier_id, total_spent, cycle_spent, vip_tier_started_at, vip_tier_expires_at
+     FROM users WHERE id = $1 LIMIT 1`,
+    [userId]
+  )
+  const tiersRes = await executor.query(`SELECT * FROM vip_tiers ORDER BY min_spend ASC`)
+  const u = userRes.rows[0]
+  const resolved = resolveVipTierCycleState(u, tiersRes.rows)
+
+  if (u && resolved.dirty) {
     await executor.query(
       `UPDATE users
        SET vip_tier_id = $2,
@@ -335,14 +353,9 @@ export async function syncUserVipTierCycle(executor, userId) {
            vip_tier_started_at = $4,
            vip_tier_expires_at = $5
        WHERE id = $1`,
-      [userId, nextTierId, cycleSpent, startedAt, expiresAt]
+      [userId, resolved.vipTierId, resolved.cycleSpent, resolved.vipTierStartedAt, resolved.vipTierExpiresAt]
     )
   }
 
-  return {
-    vipTierId: nextTierId,
-    cycleSpent,
-    vipTierStartedAt: startedAt,
-    vipTierExpiresAt: expiresAt
-  }
+  return resolved
 }

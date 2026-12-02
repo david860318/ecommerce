@@ -122,9 +122,24 @@ export const useAdminStore = defineStore('admin', () => {
       method: 'POST',
       body: JSON.stringify({ action: 'complete', orderId })
     })
-    const tasks = [fetchOrders(), authStore.initSession(true)]
-    if (authStore.isAdmin) tasks.push(fetchLogs(), authStore.fetchMemberList())
-    await Promise.all(tasks)
+    if (res?.updatedUserSummary && authStore.user?.id === res.updatedUserSummary.id) {
+      Object.assign(authStore.user, res.updatedUserSummary)
+      try {
+        localStorage.setItem('md_select_user_cache_v1', JSON.stringify(authStore.user))
+      } catch {
+        // 忽略儲存限制
+      }
+    }
+    const targetOrder = orders.value.find(o => (o.orderId || o.id) === orderId)
+    if (targetOrder) {
+      targetOrder.status = '已完成'
+      targetOrder.rewardsSettled = true
+      if (res?.earnedPoints !== undefined) targetOrder.earnedPoints = Number(res.earnedPoints || 0)
+    }
+    // 背景同步，不阻塞完成訂單提示與畫面更新
+    if (authStore.isAdmin) {
+      Promise.allSettled([fetchOrders(), fetchLogs(), authStore.fetchMemberList()])
+    }
     return res
   }
 
