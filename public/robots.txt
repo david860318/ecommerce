@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /checkout
+Disallow: /profile
+Disallow: /order-success
+Disallow: /api/
+
+Sitemap: https://md-ecommerce-psi.vercel.app/

@@ -48,7 +48,7 @@
               style="width: 72px; aspect-ratio: 3/4; cursor: pointer;"
               @click="currentImage = img"
             >
-              <img :src="img" class="w-100 h-100 object-fit-cover" />
+              <img :src="img" :alt="`${product.name} 商品圖 ${idx + 1}`" class="w-100 h-100 object-fit-cover" />
             </button>
           </div>
         </div>
@@ -300,6 +300,7 @@
               v-for="(img, iIdx) in rev.images"
               :key="iIdx"
               :src="img"
+              :alt="`${product.name} 顧客實拍評價 ${iIdx + 1}`"
               class="rounded-3 object-fit-cover border cursor-pointer hover-zoom"
               style="width: 76px; height: 76px;"
               @click="previewImage(img)"
@@ -395,7 +396,7 @@
         class="md-lightbox-backdrop"
         @click="lightboxImg = null; showLightbox = false;"
       >
-        <img :src="lightboxImg || currentImage" class="rounded-4 shadow-lg object-fit-contain" style="max-width: 90vw; max-height: 85vh;" @click.stop />
+        <img :src="lightboxImg || currentImage" :alt="product.name" class="rounded-4 shadow-lg object-fit-contain" style="max-width: 90vw; max-height: 85vh;" @click.stop />
         <button
           type="button"
           class="btn btn-light rounded-pill px-3.5 py-1.5 font-monospace fw-bold position-fixed top-0 end-0 m-4 shadow-sm"
@@ -419,6 +420,7 @@ import { useCartStore } from '../stores/cartStore'
 import { useAuthStore } from '../stores/authStore'
 import { useAdminStore } from '../stores/adminStore'
 import { showToast } from '../composables/useToast'
+import { updatePageSeo } from '../composables/useSeo'
 
 const route = useRoute()
 const productStore = useProductStore()
@@ -469,6 +471,7 @@ const activePrice = computed(() => Number(product.value?.price ?? product.value?
 const activeOriginalPrice = computed(() => Number(product.value?.originalPrice ?? activePrice.value))
 const isOnSale = computed(() => activeOriginalPrice.value > activePrice.value)
 const isOutOfStock = computed(() => !currentSku.value || currentSku.value.stock <= 0)
+const hasAnyStock = computed(() => (product.value?.skus || []).some((s) => Number(s.stock) > 0))
 
 const eligibleOrder = computed(() => {
   if (!authStore.user?.isLoggedIn) return null
@@ -500,6 +503,58 @@ const initDefaults = () => {
 
 watch(() => route.params.id, () => initDefaults())
 onMounted(() => initDefaults())
+
+watch(
+  [product, activePrice, hasAnyStock, () => ratingSummary.value.count, () => ratingSummary.value.average],
+  ([prod, price, inStock, revCount, revAvg]) => {
+    if (!prod) return
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const canonicalPath = `/product/${prod.id}`
+    const fullUrl = `${origin}${canonicalPath}`
+    const imgs = (allImages.value || []).filter(Boolean)
+    const descText = prod.description || `${prod.name}（${prod.category}），NT$ ${price.toLocaleString()}，M & D 品牌選物正韓原裝直送。`
+
+    const productSchema = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: prod.name,
+      image: imgs.length ? imgs : [prod.image],
+      description: String(descText).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300),
+      sku: String(prod.id),
+      category: prod.subcategory ? `${prod.category} > ${prod.subcategory}` : prod.category,
+      brand: {
+        '@type': 'Brand',
+        name: 'M & D 品牌選物'
+      },
+      offers: {
+        '@type': 'Offer',
+        url: fullUrl,
+        priceCurrency: 'TWD',
+        price: Number(price),
+        availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        itemCondition: 'https://schema.org/NewCondition'
+      }
+    }
+
+    if (Number(revCount) > 0) {
+      productSchema.aggregateRating = {
+        '@type': 'AggregateRating',
+        ratingValue: Number(revAvg),
+        reviewCount: Number(revCount)
+      }
+    }
+
+    updatePageSeo({
+      title: `${prod.name} - ${prod.category} | M & D 品牌選物`,
+      description: `${prod.name}｜售價 NT$ ${price.toLocaleString()}。${descText}`,
+      canonicalPath,
+      image: imgs[0] || prod.image || '/logo.jpg',
+      type: 'product',
+      jsonLd: productSchema
+    })
+  },
+  { immediate: true }
+)
 
 const handleWishlistToggle = () => {
   if (product.value && typeof authStore.toggleWishlist === 'function') {

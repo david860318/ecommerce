@@ -15,7 +15,7 @@
           <ChevronDown style="width: 14px; height: 14px;" />
         </button>
 
-        <div class="d-flex align-items-center gap-1.5 small ms-1">
+        <h1 class="d-flex align-items-center gap-1.5 small ms-1 mb-0 fw-normal">
           <span class="fw-bold text-dark">{{ activeMainCategory || '全部商品' }}</span>
           <template v-if="activeSubcategory && activeSubcategory !== 'ALL'">
             <span class="text-muted">/</span>
@@ -30,7 +30,7 @@
           >
             ✕ 清除
           </button>
-        </div>
+        </h1>
       </div>
 
       <!-- 右側：商品數與排序下拉 -->
@@ -174,6 +174,7 @@ import { ChevronDown } from 'lucide-vue-next'
 import ProductCard from '../components/ProductCard.vue'
 import { useProductStore } from '../stores/productStore'
 import { useMarketingStore } from '../stores/marketingStore'
+import { updatePageSeo } from '../composables/useSeo'
 
 const route = useRoute()
 const router = useRouter()
@@ -302,6 +303,30 @@ const displayedProducts = computed(() => {
 
   return list
 })
+
+watch(
+  [activeMainCategory, activeSubcategory, () => displayedProducts.value.length],
+  ([mainCat, subCat, count]) => {
+    const label = mainCat
+      ? subCat && subCat !== 'ALL'
+        ? `${mainCat} - ${subCat}`
+        : mainCat
+      : '全部精選商品'
+
+    const params = new URLSearchParams()
+    if (mainCat) params.set('cat', mainCat)
+    if (subCat && subCat !== 'ALL') params.set('sub', subCat)
+    const qs = params.toString()
+
+    updatePageSeo({
+      title: `${label} | M & D 品牌選物`,
+      description: `瀏覽 M & D 品牌選物「${label}」精選清單，目前共 ${count} 件現貨商品，支援超商取貨與 LINE Pay 線上付款。`,
+      canonicalPath: qs ? `/category?${qs}` : '/category',
+      image: displayedProducts.value[0]?.image || '/logo.jpg'
+    })
+  },
+  { immediate: true }
+)
 </script>
 
 <style scoped>
