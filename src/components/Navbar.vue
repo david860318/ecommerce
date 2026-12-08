@@ -1,4 +1,7 @@
 <template>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Gochi+Hand&family=Mali:wght@500&family=Pacifico&family=Patrick+Hand&display=swap" rel="stylesheet">
   <div>
     <header class="navbar-fixed-top bg-white border-bottom shadow-2xs">
       <nav class="navbar-grid-container px-3 px-md-4 px-xl-5 py-2 py-lg-2.5">
@@ -136,6 +139,7 @@ import { useMarketingStore } from '../stores/marketingStore'
 import { useAuthStore } from '../stores/authStore'
 import { useCartStore } from '../stores/cartStore'
 
+
 defineEmits(['open-auth'])
 
 const route = useRoute()
@@ -245,7 +249,7 @@ const goToCategory = (mainCategory, subCategory) => {
 }
 
 .brand-en {
-  font-family: 'Courgette', cursive, serif;
+  font-family: 'Caveat', cursive, serif;
   display: inline-flex;
   align-items: baseline;
   gap: 0.16em;
